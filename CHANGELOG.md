@@ -43,6 +43,7 @@ The seven packages above (other than understanding-gate) each carry their own ve
 - **`@hono/node-server` 2.1.5** (GHSA-rmxm-3fg6-px4f): the lockfile resolves 2.1.5 (was 2.0.12), which fixes `serveStatic` decoding the request path a second time and so letting a request bypass middleware on static paths (affected: `>= 1.19.10, < 2.1.3`). Lockfile only, pulled in through `@modelcontextprotocol/sdk`, whose range is unchanged.
 - **`@hono/node-server` 2.1.8** (GHSA-jpvv-r467-5p4w): the lockfile resolves 2.1.8 (was 2.1.5), which answers a request path containing a raw backslash with 400 instead of treating the backslash as `/`.
 - **`minimatch` 11.0.8** (GHSA-g3hv-75wg-m249): the globparts amplification DoS affects `minimatch >= 7.0.0, <= 11.0.0`, and the lockfile resolved the dev-only `minimatch` 10.2.5 through `glob` 10.5.0 under `jest` 30.4.2 and through `test-exclude` 8.0.0 (and its nested `glob` 13.0.6). Bumping the dev `jest` 30.4.2 to 30.5.2 (with `ts-jest` 29.4.12 to 29.4.15) drops `glob` 10.5.0 for `glob` 13.0.7, and the root `overrides` `minimatch` range moves from `^10.2.5` to `^11.0.1`, resolving 11.0.8, so no vulnerable `minimatch` remains in the tree. Lockfile and dev dependencies only; no published package ships these.
+- **cross-spawn 7.1.2 in every lockfile.** Lockfile-only update from 7.0.6 for GHSA-ghv9-86vm-4v8m (critical; command injection on Windows when spawning batch files). No direct dependency or code changed.
 
 ## [0.6.1] - 2026-10-25
 
