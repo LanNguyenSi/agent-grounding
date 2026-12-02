@@ -1,5 +1,7 @@
 # grounding-sdk
 
+Agent code that wants to check a claim against the evidence collected so far, track competing hypotheses, or validate a claim against a grounding session would otherwise have to learn three separate packages; this SDK puts those checks behind three calls.
+
 Ergonomic facade over the agent-grounding primitives. Three entry points,
 `verify`, `track`, `validate`, wrap `claim-gate`, `hypothesis-tracker`,
 and `evidence-ledger` so agent code does not have to learn the full

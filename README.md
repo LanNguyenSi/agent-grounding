@@ -4,7 +4,11 @@
 
 ## Overview
 
-Stop agents from acting on stale assumptions, making unsupported claims, or silently switching hypotheses mid-investigation. A workspace of TypeScript packages that an agent harness wires into its session and tool-call lifecycle: PreToolUse hooks that block destructive tools until an Understanding Report is approved (`understanding-gate`) or, when the host supplies a process probe, on critical runtime drift (`runtime-reality-checker`); and access surfaces (an MCP server, an in-process SDK, and CLIs) for evidence, claims and hypotheses. The evidence ledger is the store behind `grounding-mcp`, `review-claim-gate` and the `ledger` CLI.
+Stop agents from acting on stale assumptions, making unsupported claims, or silently switching hypotheses mid-investigation.
+
+Picture an agent asked to find out why a service keeps crashing. It guesses "out of memory" and is about to run a command that changes the machine. With `agent-grounding` wired into its harness, that command is blocked until the agent has written down what it understands and the report is approved. If it then declares "the OOM killer is the root cause", the claim is refused until the checks it should have made (docs read, process and config looked at, evidence, alternatives) are declared. Its guess stays on record as a hypothesis, apart from the facts it has verified, and a hypothesis it rules out stays visible instead of vanishing.
+
+The packages below are the pieces: hooks that block tools, access surfaces (an MCP server, an in-process SDK, and CLIs) for evidence, claims and hypotheses, and the evidence ledger that stores them. [docs/architecture.md](docs/architecture.md) shows how they connect.
 
 > Most agent tooling helps a model *talk* about a problem. `agent-grounding` makes it *prove* what it has actually checked, what it has only assumed, and what it has ruled out, before the next destructive command runs.
 

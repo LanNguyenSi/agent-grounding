@@ -1,6 +1,6 @@
 # grounding-mcp
 
-MCP server that exposes the [agent-grounding](../../) stack, `grounding-wrapper`, `evidence-ledger`, `claim-gate`, `runtime-reality-checker`, as tools a long-running Claude Code session can call directly. Sits between the agent and the framework so a debug task can be framed, tracked, and gated without subprocess plumbing.
+A long-running agent session needs to record what it has verified, test claims against that record, and keep competing hypotheses straight across turns, and a root-cause claim should be refused until the evidence is in. This MCP server exposes the [agent-grounding](../../) stack, `grounding-wrapper`, `evidence-ledger`, `claim-gate`, `runtime-reality-checker`, as tools a long-running Claude Code session can call directly. Sits between the agent and the framework so a debug task can be framed, tracked, and gated without subprocess plumbing.
 
 ## Why
 
