@@ -35,6 +35,7 @@ The seven packages above (other than understanding-gate) each carry their own ve
 
 ### Changed
 
+- Documentation: the root README now opens with a plain-language scenario of what the framework prevents, and the `grounding-sdk` and `grounding-mcp` READMEs open with the problem they solve.
 - Dependency updates: `renovate.json` extends the shared `github>LanNguyenSi/renovate-config` preset (weekly grouped patch/minor pull requests, 7-day minimum release age, no automerge, majors only through the Dependency Dashboard).
 
 ### Security
