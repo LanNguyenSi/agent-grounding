@@ -1,6 +1,7 @@
 # Log
 
 <!-- Add new entries at the top, newest first. -->
+- 2026-12-02T19:31:57Z, #295 (README openings in plain language) and the npm non-major update (#293). `grounding-stack-overview.md`: the `CHANGELOG.md` change is one `[Unreleased]` Changed bullet outside the cited range, `CHANGELOG.md:9-30#"readme-first-resolver"` (anchor on line 30) and `package.json:30#"test:check-grounding-mcp-pack"` still resolve, the root `package.json` is still private with workspaces `packages/*` and the same `build:deps` order, and `packages/grounding-mcp/package.json:24-26` still maps `grounding-assessment-mcp` to `dist/assessment-index.js`. `solution-acceptance-verdict-contract.md`: #295 changed only the opening paragraph of `packages/grounding-mcp/README.md`, on which the doc makes no claim. `claim-gate-vs-review-claim-gate.md`: #293 left claim-gate at 0.6.1 and review-claim-gate at 0.1.7 with exact pins on claim-gate and evidence-ledger 0.6.1 and `publishConfig.access` public, as the doc says. No claim became false. Check: `npx -y okf-kit@0.23.0 check --require-anchors docs/okf`.
 - 2026-11-14T12:06:16Z, jest 30.5 minimatch fix (#291): `CHANGELOG.md` gains an `[Unreleased]` Security bullet
   (`minimatch` 11.0.8, dev dependencies and lockfile only) and root `package.json` moves the
   `overrides` `minimatch` range to `^11.0.1`. `grounding-stack-overview.md` re-verified: its
@@ -3549,4 +3550,3 @@
   --require-anchors --json docs/okf` reported 0 errors, 0 warnings, 0
   notices; `check:okf-test-citation-shape` and `check:okf-selectors` both
   passed.
-
