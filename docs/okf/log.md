@@ -3550,3 +3550,10 @@
   --require-anchors --json docs/okf` reported 0 errors, 0 warnings, 0
   notices; `check:okf-test-citation-shape` and `check:okf-selectors` both
   passed.
+
+- 2026-12-06T17:09:24Z, CVE sweep (minimatch 11.0.10, GHSA-3924-r96c-gp9w):
+  re-stamped `grounding-stack-overview.md` after a one-line `[Unreleased]`
+  Security bullet in its source CHANGELOG.md. Re-verified: the release
+  topology it cites from the CHANGELOG header (four version-locked packages
+  under one root tag, the independently-versioned packages with own tags) is
+  unchanged by the edit, which only adds a bullet further down.
