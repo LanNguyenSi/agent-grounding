@@ -1,0 +1,30 @@
+name: audit-diff
+
+# Fails a pull request that adds an npm advisory its base branch does not
+# have, at any severity. Complements the audit gate, which fails only on
+# high and critical: a dependency update that re-resolves a transitive
+# package to an older, vulnerable patch (lockfile regeneration with a
+# release-age cooldown) is caught here even when the advisory is low.
+# Advisories present on base and head alike never fail it. Logic and exit
+# codes live in the reusable workflow at the pinned agent-dx commit.
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/npm-shrinkwrap.json'
+      - '.github/workflows/audit-diff.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit-diff:
+    permissions:
+      contents: read
+    uses: LanNguyenSi/agent-dx/.github/workflows/audit-diff.yml@2e75f1bd77ca6e86aabdc1d55b1b8ccb3173dca1
+    with:
+      directories: |
+        .
