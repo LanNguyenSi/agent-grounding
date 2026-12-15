@@ -2,10 +2,16 @@
   "bundleDir": "scripts/fixtures/okf-selectors/bundle-drifted",
   "findings": [
     {
+      "ruleId": "reserved-files-structure",
+      "severity": "warning",
+      "file": "log.md",
+      "message": "log.md has no `## YYYY-MM-DD` date headings; log.md entries must be grouped under level-2 ISO date headings, newest first."
+    },
+    {
       "ruleId": "sources-fresh",
       "severity": "notice",
       "file": "doc.md",
-      "message": "untracked by git, staleness unknown: `scripts/fixtures/okf-selectors/src/fixture-source-5.ts`"
+      "message": "untracked by git, staleness unknown: `scripts/fixtures/okf-selectors/src/fixture-source-6.ts`"
     },
     {
       "ruleId": "citations-resolve",
@@ -58,7 +64,7 @@
   ],
   "summary": {
     "errors": 0,
-    "warnings": 6,
+    "warnings": 7,
     "notices": 2
   }
 }
