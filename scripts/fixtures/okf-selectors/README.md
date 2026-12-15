@@ -93,7 +93,7 @@ and anchors cleanly. Real `okf-kit` output: 0 findings, 0/0/0 summary.
 in order:
 
 - `reserved-files-structure` / warning / `log.md`: the fixture's `log.md`
-  has no `## YYYY-MM-DD` date heading (reported by okf-kit 0.29.0 and
+  has no `## YYYY-MM-DD` date heading (reported by okf-kit 0.19.0 and
   later, a rule no selector in ci.yml reads, so it never blocks). The
   fixture keeps its flat log, as this repo's own `docs/okf/log.md` does.
 - `sources-fresh` / notice / `doc.md`: the one untracked source above --
