@@ -3,7 +3,7 @@ name: OKF staleness
 # GENERATED FROM THE OKF-KIT TEMPLATE `templates/okf-staleness.yml` of the
 # okf-kit package (LanNguyenSi/agent-dx, packages/okf-kit; the template
 # first ships in the okf-kit release after 0.16.0), pinned to okf-kit
-# 0.18.0 below. Do not hand-edit this file outside the lines marked
+# 0.29.0 below. Do not hand-edit this file outside the lines marked
 # "REPO-SPECIFIC": re-sync it from the template whenever the pin moves.
 # A repo that deviates documents the deviation in a comment block at the
 # deviating spot, next to the REPO-SPECIFIC marker.
@@ -17,6 +17,11 @@ name: OKF staleness
 # by design (tool-error posture, exit 2), and warn-only must stay
 # non-blocking. The same file ships in every repo that carries a docs/okf
 # bundle (find them by this workflow's file name).
+#
+# Actions are pinned by commit SHA with the release in a trailing comment.
+# Take new SHAs from LanNguyenSi/agent-dx's own
+# .github/workflows/okf-staleness.yml, where Renovate keeps them current,
+# rather than from a floating tag.
 
 on:
   pull_request:
@@ -31,6 +36,7 @@ jobs:
   okf-staleness:
     name: OKF bundle staleness (warn-only)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     env:
       # REPO-SPECIFIC (2 of 2): path of the knowledge bundle to check
@@ -38,7 +44,7 @@ jobs:
       BUNDLE_PATH: docs/okf
 
     steps:
-      - uses: actions/checkout@v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # sources-fresh derives per-path change times from `git log %ct`;
           # a shallow clone silently reports wrong staleness verdicts.
@@ -48,25 +54,45 @@ jobs:
           # just a different commit than a naive local run.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # 22 = active LTS.
           node-version: 22
 
       - name: Install okf-kit (exact pin)
+        shell: bash
         # Exact pin: okf-kit@0.3.0 on npm is a deprecated silent no-op
-        # (exit 0, no output). The output assertion below exists to catch
+        # (exit 0, no output). The version assertion below exists to catch
         # any regression of that failure mode: never assert on exit code
         # alone here. Move this pin deliberately, never as an automatic
         # upgrade, and record each move in the bundle's log.md together with
         # the old and the new version's measured verdict on this bundle.
-        run: npm install -g okf-kit@0.18.0 --no-audit --no-fund
+        # The pin is written exactly once, inside the install array below;
+        # the same array element is exported as OKF_KIT_PIN for the
+        # assertion step, so the job can never install one version and
+        # assert another.
+        run: |
+          install_cmd=(npm install -g okf-kit@0.29.0 --no-audit --no-fund)
+          pin="${install_cmd[3]#*okf-kit@}"
+          "${install_cmd[@]}"
+          echo "OKF_KIT_PIN=${pin}" >> "${GITHUB_ENV}"
 
-      - name: Assert CLI is alive (output, not exit code)
+      - name: Assert CLI version equals the pin
         shell: bash
         run: |
           v="$(okf-kit --version)"
-          test -n "$v"
+          if [ -z "${v}" ]; then
+            echo "::error title=okf-kit pin assert::okf-kit --version printed no output: the CLI on PATH is a silent no-op, not the pinned okf-kit"
+            exit 1
+          fi
+          if [ "${v}" != "${OKF_KIT_PIN:-}" ]; then
+            if [ -z "${OKF_KIT_PIN:-}" ]; then
+              echo "::error title=okf-kit pin assert::OKF_KIT_PIN is unset: the Install step did not export the pin, so the okf-kit on PATH (printing ${v}) cannot be verified"
+            else
+              echo "::error title=okf-kit pin assert::okf-kit on PATH reports ${v}, expected the pinned ${OKF_KIT_PIN}: the installed CLI is not the version this job pins"
+            fi
+            exit 1
+          fi
           echo "okf-kit ${v}"
 
       - name: Check bundle (warn-only)
@@ -99,6 +125,40 @@ jobs:
           # Truncated or non-JSON output is a tool failure, not findings.
           jq -e . okf-report.json > /dev/null
 
+          # Text from a finding (ruleId, file, message) is chosen by whoever
+          # wrote the PR (a file name may hold a line feed and a code fence),
+          # so it never reaches the summary or a workflow command raw. `san`
+          # replaces C0 (LF and CR included), DEL, C1, the bidi controls and
+          # U+2028/U+2029 with a visible \xNN or \uNNNN escape (the notation
+          # okf-kit's own text report uses) and every run of three or more
+          # backticks with \x60 escapes, so no finding can end the fence or start
+          # a new line. One pass over the code points, so the cost grows
+          # linearly with the text. `ann` also encodes `%` as %25, the way a
+          # workflow command expects it, so no %0A reaches the runner as a
+          # line break. Plain jq 1.6 builtins only.
+          san_defs=$(cat <<'JQ'
+            def hx: "0123456789abcdef"[.:.+1];
+            def esc: if . < 256 then "\\x" + (./16|floor|hx) + (.%16|hx)
+              else "\\u" + (./4096|floor|hx) + ((./256|floor)%16|hx) + ((./16|floor)%16|hx) + (.%16|hx) end;
+            def ctl: . < 32 or (. >= 127 and . <= 159) or . == 1564
+              or . == 8206 or . == 8207 or (. >= 8232 and . <= 8238)
+              or (. >= 8294 and . <= 8297);
+            def bt(a; n; j): j >= 0 and j < n and a[j] == 96;
+            def conv(pct): tostring | explode | . as $a | length as $n
+              | [range(0; $n) as $i | $a[$i] as $c
+                | if $c == 96 then
+                    if (bt($a; $n; $i-2) and bt($a; $n; $i-1))
+                      or (bt($a; $n; $i-1) and bt($a; $n; $i+1))
+                      or (bt($a; $n; $i+1) and bt($a; $n; $i+2))
+                    then [92, 120, 54, 48] else [96] end
+                  elif $c == 37 and pct then [37, 50, 53]
+                  elif ($c | ctl) then ($c | esc | explode) else [$c] end]
+              | add // [] | implode;
+            def san: conv(false);
+            def ann: conv(true);
+          JQ
+          )
+
           errors=$(jq '.summary.errors' okf-report.json)
           warnings=$(jq '.summary.warnings' okf-report.json)
           notices=$(jq '.summary.notices' okf-report.json)
@@ -110,7 +170,7 @@ jobs:
             echo ""
             if [ "$(jq '.findings | length' okf-report.json)" -gt 0 ]; then
               echo '```'
-              jq -r '.findings[] | "\(.severity | ascii_upcase) \(.ruleId) \(.file): \(.message)"' okf-report.json
+              jq -r "${san_defs} "'.findings[] | "\(.severity | tostring | ascii_upcase | san) \(.ruleId | san) \(.file | san): \(.message | san)"' okf-report.json
               echo '```'
               echo ""
               echo "A sources-fresh STALE warning means a \`sources:\` path"
@@ -127,7 +187,8 @@ jobs:
               echo "A citations-resolve warning (including blank-start-line,"
               echo "closing-brace-start-line, missing-file, inverted-range,"
               echo "range-exceeds-file, path-traversal-rejected) means a"
-              echo "\`path:N\`/\`path:N-M\` citation"
+              echo "\`path:N\`/\`path:N-M\` citation (recognised"
+              echo "extensions: .ts, .tsx, .js, .mjs, .md, .yml, .yaml, .json, .prisma, .go)"
               echo "in the doc's prose no longer points at real content, even"
               echo "though the source file itself is not stale: re-check the"
               echo "citation against the file's current line numbers and"
@@ -149,18 +210,18 @@ jobs:
           # GitHub caps workflow-command annotations at 10 per type per
           # step, so aggregate per doc (not per finding); the complete list
           # is in the step summary either way.
-          jq -r '
+          jq -r "${san_defs} "'
             [.findings[] | select(.severity == "warning")]
             | group_by(.file)[]
-            | "\(.[0].file): \(length) warning(s) (stale sources, unresolved citations and/or missing anchors), full list in the job summary"
+            | "\(.[0].file | ann): \(length) warning(s) (stale sources, unresolved citations and/or missing anchors), full list in the job summary"
           ' okf-report.json | while IFS= read -r line; do
             echo "::warning title=OKF bundle drift::${line}"
           done
 
-          jq -r '
+          jq -r "${san_defs} "'
             [.findings[] | select(.severity == "error")]
             | group_by(.file)[]
-            | "\(.[0].file): \(length) structural error(s), full list in the job summary"
+            | "\(.[0].file | ann): \(length) structural error(s), full list in the job summary"
           ' okf-report.json | while IFS= read -r line; do
             echo "::error title=OKF bundle broken::${line}"
           done
