@@ -59,11 +59,11 @@
  *     lockfile even if the overrides block above is correct (e.g. hand-
  *     edited, or generated before the coupled overrides existed and never
  *     regenerated).
- * Neither check repairs anything; both only fail loudly. (Deliberately not
- * adding `glob` as a fourth coupled override: glob@13's CJS build sets
- * `__esModule: true` without a `default` export, which breaks Jest's
- * `_interopRequireDefault` in consuming packages; test-exclude@8 already
- * pulls glob ^13.0.6 itself where it needs it.)
+ * Neither check repairs anything; both only fail loudly. (`glob` is not a
+ * fourth coupled override: the root override that moves glob ^13 requests
+ * to 14.x is there for an advisory, not for brace-expansion. glob 13+ has
+ * no `default` export in its CJS build; jest 30 and test-exclude@8 use the
+ * named `glob` export, so the override does not affect them.)
  *
  * ── Advisory floor guard (curated CVEs) ────────────────────────────────────
  *
