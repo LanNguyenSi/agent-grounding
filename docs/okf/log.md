@@ -1,6 +1,7 @@
 # Log
 
 <!-- Add new entries at the top, newest first. -->
+- 2026-12-16T08:19:23Z, report text in the Citation guard is escaped: `ci.yml` defines the `san`/`ann` jq filters of `okf-staleness.yml` in that step (later lines moved by 38), `CHANGELOG.md` gained one `[Unreleased]` Security bullet. `grounding-stack-overview.md`: its `ci.yml` citation was re-pointed to lines 501-517 and the cited step is unchanged; the two anchored `ci.yml` citations in this log were re-pointed as well. No claim changed.
 - 2026-12-15T11:41:00Z, re-stamp after #301 (checkout pin) and #302 (okf-kit pin, staleness workflow). `grounding-stack-overview.md`: `ci.yml` changed only in the checkout and okf-kit pins and `CHANGELOG.md` gained one `[Unreleased]` bullet, both outside the cited ranges; the release topology and every version the doc names were compared with the package manifests and hold. `evidence-ledger-session-key-shapes.md` and `merge-approval-gate-mechanics.md`: `merge-approval.yml` changed in one line, the checkout pin, which no citation covers. No claim or citation changed.
 - 2026-12-15T10:49:04Z, okf-staleness workflow re-synced from the okf-kit 0.29.0 template, so text a pull request controls (file names, messages) reaches the job summary and the annotations only escaped; the pin moved from okf-kit@0.18.0 to okf-kit@0.29.0. The okf-kit pin in `ci.yml` moved with it (its pin guard demands equal pins) and the okf-selectors fixtures were regenerated against 0.29.0: the three reports are unchanged apart from one `reserved-files-structure` warning on the fixture's own flat `log.md` and the renamed untracked source file. Measured on this bundle before the change with `okf-kit check --json --require-anchors docs/okf`: at okf-kit@0.18.0, 0 errors, 12 warnings, 0 notices (exit 0); at okf-kit@0.29.0, 0 errors, 14 warnings, 0 notices (exit 0). Difference by rule: reserved-files-structure warnings 0 -> 2. No error is new.
 - 2026-12-02T19:31:57Z, #295 (README openings in plain language) and the npm non-major update (#293). `grounding-stack-overview.md`: the `CHANGELOG.md` change is one `[Unreleased]` Changed bullet outside the cited range, `CHANGELOG.md:9-30#"readme-first-resolver"` (anchor on line 30) and `package.json:30#"test:check-grounding-mcp-pack"` still resolve, the root `package.json` is still private with workspaces `packages/*` and the same `build:deps` order, and `packages/grounding-mcp/package.json:24-26` still maps `grounding-assessment-mcp` to `dist/assessment-index.js`. `solution-acceptance-verdict-contract.md`: #295 changed only the opening paragraph of `packages/grounding-mcp/README.md`, on which the doc makes no claim. `claim-gate-vs-review-claim-gate.md`: #293 left claim-gate at 0.6.1 and review-claim-gate at 0.1.7 with exact pins on claim-gate and evidence-ledger 0.6.1 and `publishConfig.access` public, as the doc says. No claim became false. Check: `npx -y okf-kit@0.23.0 check --require-anchors docs/okf`.
@@ -81,10 +82,10 @@
   - ci.yml lines 430-455, anchor "npm run check:grounding-mcp-pack" (entry of
     2026-09-07T11:06:07Z, also a mention in a later entry): the step
     "grounding-mcp packed-tarball --version check" is now
-    `.github/workflows/ci.yml:463-479#"npm run check:grounding-mcp-pack"`.
+    `.github/workflows/ci.yml:501-517#"npm run check:grounding-mcp-pack"`.
   - ci.yml lines 457-478, anchor "npm run test:check-grounding-mcp-pack": the
     step "grounding-mcp packed-tarball --version checker unit tests" is now
-    `.github/workflows/ci.yml:481-501#"npm run test:check-grounding-mcp-pack"`.
+    `.github/workflows/ci.yml:519-539#"npm run test:check-grounding-mcp-pack"`.
   - solution-verdict.ts lines 746-803, anchor "const markerPath = writeVerdict(verdict);"
     (cited twice, once as `packages/grounding-mcp/src/solution-verdict.ts` in full): the
     `preWriteGuard` block and the marker write are now
