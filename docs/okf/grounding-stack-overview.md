@@ -3,7 +3,7 @@ type: overview
 title: The grounding stack — where to read, and how releases are split
 description: "Pointer doc: docs/architecture.md diagrams the whole stack (moved out of the root README in the README refresh); this entry adds the release topology (four version-locked packages under one root tag, eight independently-versioned ones) that the diagram does not show."
 tags: [overview, monorepo, releases, versioning, pointer]
-timestamp: 2026-12-15T11:41:00Z
+timestamp: 2026-12-16T08:19:23Z
 sources:
   - docs/architecture.md
   - CHANGELOG.md
@@ -80,7 +80,7 @@ runner the package actually uses before adding a test.
 is checked against the packed artifact (the tarball `npm publish` would
 upload) on every PR, not only by hand at release time: the `ci` job's
 "grounding-mcp packed-tarball --version check" step
-(`.github/workflows/ci.yml:463-479#"npm run check:grounding-mcp-pack"`) runs
+(`.github/workflows/ci.yml:501-517#"npm run check:grounding-mcp-pack"`) runs
 `scripts/check-grounding-mcp-pack.js`, which packs the workspace package
 together with its version-locked `@lannguyensi/*` sibling dependencies
 (derived from grounding-mcp's own package.json, not a hardcoded list),

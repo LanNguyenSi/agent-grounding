@@ -384,3 +384,134 @@ test('run(): fail-closed -- fixture-version.json with a blank okfKitVersion exit
     cleanup();
   }
 });
+
+// ── Citation guard prints no raw finding text ────────────────────────────
+
+/** Returns the `run:` script of the "Citation guard" step, dedented. Plain
+ * line scan over ci.yml (this repo avoids a YAML dependency in checks that
+ * run before `npm ci`). */
+function extractCitationGuardScript(content) {
+  const lines = content.split('\n');
+  const start = lines.findIndex((l) => l.trim() === '- name: Citation guard');
+  assert.notEqual(start, -1, 'ci.yml has no "Citation guard" step');
+  const runAt = lines.findIndex((l, i) => i > start && l.trim() === 'run: |');
+  const body = [];
+  for (let i = runAt + 1; i < lines.length && !/^ {6}- name:/.test(lines[i]); i += 1) {
+    body.push(lines[i].replace(/^ {10}/, ''));
+  }
+  return body.join('\n');
+}
+
+const REPLAY_TIMEOUT_MS = 30000;
+
+/** Replays the real step under `bash --noprofile --norc -eo pipefail` with a
+ * stub `okf-kit` that prints `reportText` and exits `okfExit`. */
+function replayCitationGuard(reportText, okfExit) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-okf-selectors-guard-'));
+  try {
+    const binDir = path.join(dir, 'bin');
+    fs.mkdirSync(binDir);
+    fs.writeFileSync(path.join(dir, 'report.txt'), reportText);
+    fs.writeFileSync(
+      path.join(binDir, 'okf-kit'),
+      `#!/bin/sh\ncat "${path.join(dir, 'report.txt')}"\nexit ${okfExit}\n`,
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(path.join(dir, 'summary.md'), '');
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', extractCitationGuardScript(REAL_CI_YAML_CONTENT)], {
+      cwd: dir,
+      env: {
+        PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+        BUNDLE_PATH: 'docs/okf',
+        GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md'),
+      },
+      encoding: 'utf8',
+      timeout: REPLAY_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+      detached: true,
+    });
+    // Own process group (detached): end whatever the step left behind. A
+    // failed spawn reports pid 0, and kill(0) would hit this process's group.
+    if (result.pid > 0) {
+      try {
+        process.kill(-result.pid, 'SIGKILL');
+      } catch {
+        // group already gone
+      }
+    }
+    assert.ok(!result.error, `Citation guard replay failed to finish within ${REPLAY_TIMEOUT_MS} ms: ${result.error && result.error.message}`);
+    return { status: result.status, stdout: result.stdout, summary: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8') };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const FENCE = '`'.repeat(3);
+const HOSTILE_FILE = 'evil\r\u0085\u202e%0A::error::pwned.md';
+const HOSTILE_MESSAGE = `m\r\u0085\u007f\u061c\u2028\u2029\u2066%0A::error::injected ${FENCE}\n## fake`;
+// The same two strings as the step must print them: `san` for the summary,
+// `ann` (which also turns `%` into %25) for annotations.
+const SAN_FILE = 'evil\\x0d\\x85\\u202e%0A::error::pwned.md';
+const SAN_MESSAGE = 'm\\x0d\\x85\\x7f\\u061c\\u2028\\u2029\\u2066%0A::error::injected \\x60\\x60\\x60\\x0a## fake';
+const ANN_FILE = SAN_FILE.replace('%0A', '%250A');
+const ANN_MESSAGE = SAN_MESSAGE.replace('%0A', '%250A');
+
+/** The `san_defs` heredoc block (from its `san_defs=$(cat <<'JQ'` line to the
+ * closing `)`), dedented, or a loud failure when it is not there. */
+function extractSanDefs(content, label) {
+  const lines = content.split('\n');
+  const start = lines.findIndex((l) => l.trim() === "san_defs=$(cat <<'JQ'");
+  assert.notEqual(start, -1, `${label}: no san_defs block found`);
+  const end = lines.findIndex((l, i) => i > start && l.trim() === ')');
+  assert.notEqual(end, -1, `${label}: san_defs block is not closed`);
+  const indent = lines[start].match(/^ */)[0].length;
+  return lines.slice(start, end + 1).map((l) => l.slice(indent)).join('\n');
+}
+
+test('Citation guard: the san/ann definitions equal the ones in okf-staleness.yml', () => {
+  const staleness = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'okf-staleness.yml'), 'utf8');
+  const ours = extractSanDefs(REAL_CI_YAML_CONTENT, 'ci.yml');
+  assert.ok(ours.includes('def san: conv(false);') && ours.includes('def ann: conv(true);'));
+  assert.equal(ours, extractSanDefs(staleness, 'okf-staleness.yml'));
+});
+
+test('Citation guard: hostile file name and message start no log line, no workflow command and do not end the fence', () => {
+  const report = {
+    findings: [
+      { ruleId: 'citations-resolve', severity: 'warning', file: HOSTILE_FILE, message: HOSTILE_MESSAGE },
+      { ruleId: 'citations-resolve', severity: 'notice', file: HOSTILE_FILE, message: `[unresolved-ambiguous] ${HOSTILE_MESSAGE}` },
+      { ruleId: 'citations-resolve', severity: 'warning\n::error::sev', file: 'log.md', message: HOSTILE_MESSAGE },
+      { ruleId: 'sources-fresh\n::error::rule', severity: 'notice', file: HOSTILE_FILE, message: HOSTILE_MESSAGE },
+    ],
+    summary: { errors: 0, warnings: 2, notices: 2 },
+  };
+  const { status, stdout, summary } = replayCitationGuard(JSON.stringify(report), 1);
+  assert.equal(status, 1);
+  // The whole log is exactly the two annotations, in `ann` form.
+  assert.equal(
+    stdout,
+    `::error title=OKF citation drift::${ANN_FILE}: ${ANN_MESSAGE}\n` +
+      `::error title=OKF citation not evaluated::${ANN_FILE}: [unresolved-ambiguous] ${ANN_MESSAGE}\n`,
+  );
+  const summaryLines = summary.split('\n');
+  assert.equal(summaryLines.filter((l) => l.startsWith('::') || l.startsWith('## fake')).length, 0);
+  // Every finding is one `san` line inside its fence; exactly the eight
+  // opening and closing fences are lines of their own.
+  assert.ok(summary.includes(`${SAN_FILE}: ${SAN_MESSAGE}\n`));
+  assert.ok(summary.includes(`${SAN_FILE}: [unresolved-ambiguous] ${SAN_MESSAGE}\n`));
+  assert.ok(summary.includes(`warning\\x0a::error::sev [citations-resolve]: ${SAN_MESSAGE}\n`));
+  assert.ok(summary.includes(`${SAN_FILE} [sources-fresh\\x0a::error::rule]: ${SAN_MESSAGE}\n`));
+  assert.equal(summaryLines.filter((l) => l.includes(FENCE)).every((l) => l === FENCE), true);
+  assert.equal(summaryLines.filter((l) => l === FENCE).length, 8);
+  assert.equal(/[\r\u0085\u007f\u061c\u2028\u2029\u202e\u2066]/.test(stdout + summary), false);
+});
+
+test('Citation guard: a tool error prints the report as the data of one annotation, never as plain log text', () => {
+  const { status, stdout } = replayCitationGuard(`::error::boom\n##[stop-commands]x\n${FENCE}\nnot json %0A`, 2);
+  assert.equal(status, 2);
+  assert.equal(
+    stdout,
+    '::error title=OKF citation guard::okf-kit check exited 2 (tool/usage error, not bundle findings)\n' +
+      '::error title=OKF citation guard::okf-kit output: ::error::boom\\x0a##[stop-commands]x\\x0a\\x60\\x60\\x60\\x0anot json %250A\n',
+  );
+});
