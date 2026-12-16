@@ -384,3 +384,89 @@ test('run(): fail-closed -- fixture-version.json with a blank okfKitVersion exit
     cleanup();
   }
 });
+
+// ── Citation guard prints no raw finding text ────────────────────────────
+
+/** Returns the `run:` script of the "Citation guard" step, dedented. Plain
+ * line scan over ci.yml (this repo avoids a YAML dependency in checks that
+ * run before `npm ci`). */
+function extractCitationGuardScript(content) {
+  const lines = content.split('\n');
+  const start = lines.findIndex((l) => l.trim() === '- name: Citation guard');
+  assert.notEqual(start, -1, 'ci.yml has no "Citation guard" step');
+  const runAt = lines.findIndex((l, i) => i > start && l.trim() === 'run: |');
+  const body = [];
+  for (let i = runAt + 1; i < lines.length && !/^ {6}- name:/.test(lines[i]); i += 1) {
+    body.push(lines[i].replace(/^ {10}/, ''));
+  }
+  return body.join('\n');
+}
+
+/** Replays the real step under `bash --noprofile --norc -eo pipefail` with a
+ * stub `okf-kit` that prints `reportText` and exits `okfExit`. */
+function replayCitationGuard(reportText, okfExit) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-okf-selectors-guard-'));
+  try {
+    const binDir = path.join(dir, 'bin');
+    fs.mkdirSync(binDir);
+    fs.writeFileSync(path.join(dir, 'report.txt'), reportText);
+    fs.writeFileSync(
+      path.join(binDir, 'okf-kit'),
+      `#!/bin/sh\ncat "${path.join(dir, 'report.txt')}"\nexit ${okfExit}\n`,
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(path.join(dir, 'summary.md'), '');
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', extractCitationGuardScript(REAL_CI_YAML_CONTENT)], {
+      cwd: dir,
+      env: {
+        PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+        BUNDLE_PATH: 'docs/okf',
+        GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md'),
+      },
+      encoding: 'utf8',
+    });
+    return { status: result.status, stdout: result.stdout, summary: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8') };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const FENCE = '`'.repeat(3);
+const HOSTILE_FILE = 'evil\n::error::pwned.md';
+const HOSTILE_MESSAGE = `x%0A::error::injected ${FENCE}\n## fake`;
+
+test('Citation guard: hostile file name and message start no log line, no workflow command and do not end the fence', () => {
+  const report = {
+    findings: [
+      { ruleId: 'citations-resolve', severity: 'warning', file: HOSTILE_FILE, message: HOSTILE_MESSAGE },
+      { ruleId: 'citations-resolve', severity: 'notice', file: HOSTILE_FILE, message: `[unresolved-ambiguous] ${HOSTILE_MESSAGE}` },
+      { ruleId: 'citations-resolve', severity: 'warning\n::error::sev', file: 'log.md', message: HOSTILE_MESSAGE },
+      { ruleId: 'sources-fresh\n::error::rule', severity: 'notice', file: HOSTILE_FILE, message: HOSTILE_MESSAGE },
+    ],
+    summary: { errors: 0, warnings: 2, notices: 2 },
+  };
+  const { status, stdout, summary } = replayCitationGuard(JSON.stringify(report), 1);
+  assert.equal(status, 1);
+  const logCommands = stdout.split('\n').filter((l) => l.startsWith('::'));
+  assert.equal(logCommands.length, 2, `unexpected workflow commands: ${JSON.stringify(logCommands)}`);
+  assert.ok(logCommands.every((l) => /^::error title=OKF citation (drift|not evaluated)::/.test(l)));
+  assert.ok(!stdout.includes('%0A'), 'a raw %0A reached the runner');
+  assert.equal(stdout.split('\n').filter((l) => l.startsWith('## fake') || l.startsWith('pwned')).length, 0);
+  const summaryLines = summary.split('\n');
+  assert.equal(summaryLines.filter((l) => l.startsWith('::')).length, 0);
+  assert.equal(summaryLines.filter((l) => l.startsWith('## fake')).length, 0);
+  // Every finding is fenced; the only lines that are exactly a fence are the
+  // opening and closing ones of the four sections.
+  assert.equal(summaryLines.filter((l) => l.includes(FENCE)).every((l) => l === FENCE), true);
+  assert.equal(summaryLines.filter((l) => l === FENCE).length, 8);
+});
+
+test('Citation guard: a tool error prints the raw report as one escaped line behind a prefix', () => {
+  const { status, stdout } = replayCitationGuard(`::error::boom\n${FENCE}\nnot json %0A`, 2);
+  assert.equal(status, 2);
+  const lines = stdout.split('\n').filter(Boolean);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^::error title=OKF citation guard::okf-kit check exited 2/);
+  assert.match(lines[1], /^okf-kit output: /);
+  assert.ok(!lines[1].includes(FENCE));
+});
