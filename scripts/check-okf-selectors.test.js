@@ -430,11 +430,14 @@ function replayCitationGuard(reportText, okfExit) {
       killSignal: 'SIGKILL',
       detached: true,
     });
-    // Own process group (detached): end whatever the step left behind.
-    try {
-      process.kill(-result.pid, 'SIGKILL');
-    } catch {
-      // group already gone
+    // Own process group (detached): end whatever the step left behind. A
+    // failed spawn reports pid 0, and kill(0) would hit this process's group.
+    if (result.pid > 0) {
+      try {
+        process.kill(-result.pid, 'SIGKILL');
+      } catch {
+        // group already gone
+      }
     }
     assert.ok(!result.error, `Citation guard replay failed to finish within ${REPLAY_TIMEOUT_MS} ms: ${result.error && result.error.message}`);
     return { status: result.status, stdout: result.stdout, summary: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8') };
