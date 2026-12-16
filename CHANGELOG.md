@@ -48,6 +48,7 @@ The seven packages above (other than understanding-gate) each carry their own ve
 - **cross-spawn 7.1.2 in every lockfile.** Lockfile-only update from 7.0.6 for GHSA-ghv9-86vm-4v8m (critical; command injection on Windows when spawning batch files). No direct dependency or code changed.
 - **`minimatch` 11.0.10** (GHSA-3924-r96c-gp9w, low): the lockfile resolves 11.0.10 (was 11.0.8), which fixes a `__proto__` key bypassing the cache-key weighting of minimatch's shared matcher cache (affected: `>= 11.0.6, <= 11.0.9`). Lockfile only, dev dependency; the root `overrides` range `^11.0.1` is unchanged.
 - **semver 7.8.6 in the lockfile.** Lockfile-only update of 4 vulnerable records for GHSA-rfgr-cjwv-66j6 (moderate; quadratic CPU use when parsing a crafted version range). No source or dependency-range changes.
+- **glob 14.0.9 under jest coverage (dev only).** The override `glob@^13.0.6 || ^14.0.9` resolves to `^14.0.9`, because GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c (moderate) have no 13.x fix. jest 30 and `test-exclude` call only `glob()` and `glob.sync()`, which both majors export.
 
 ## [0.6.1] - 2026-10-25
 
