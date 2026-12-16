@@ -164,9 +164,10 @@ jobs:
           if [ "${code}" -ne 0 ] && [ "${code}" -ne 1 ]; then
             echo "::error title=OKF citation guard::okf-kit check exited ${code} (tool/usage error, not bundle findings)"
             # The report may be truncated or not JSON at all, so it is read
-            # as raw text (-R, whole file) and printed on one escaped line
-            # behind a fixed prefix, never as a line of its own.
-            jq -Rrs "${san_defs} "'"okf-kit output: " + san' okf-anchor-report.json || true
+            # as raw text (-R, whole file) and printed as the data of one
+            # annotation through `ann`, never as plain log text: the runner
+            # also parses the older `##[command]` form anywhere in a line.
+            jq -Rrs "${san_defs} "'"::error title=OKF citation guard::okf-kit output: " + ann' okf-anchor-report.json || true
             exit "${code}"
           fi
 

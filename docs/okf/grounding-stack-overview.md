@@ -80,7 +80,7 @@ runner the package actually uses before adding a test.
 is checked against the packed artifact (the tarball `npm publish` would
 upload) on every PR, not only by hand at release time: the `ci` job's
 "grounding-mcp packed-tarball --version check" step
-(`.github/workflows/ci.yml:500-516#"npm run check:grounding-mcp-pack"`) runs
+(`.github/workflows/ci.yml:501-517#"npm run check:grounding-mcp-pack"`) runs
 `scripts/check-grounding-mcp-pack.js`, which packs the workspace package
 together with its version-locked `@lannguyensi/*` sibling dependencies
 (derived from grounding-mcp's own package.json, not a hardcoded list),
