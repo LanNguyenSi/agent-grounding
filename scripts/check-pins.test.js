@@ -964,3 +964,51 @@ test('CLI: a missing packages/ directory, in a root whose name holds a line feed
   assert.equal(r.status, 1);
   assertEscapedUncaughtReport(r.stderr, 'check-pins.js');
 });
+
+test('run(): an array where a manifest or lockfile should hold a string is printed escaped too', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-pins-run-arrays-'));
+  try {
+    const baseline = { node: '>=20' };
+    writeWorkspacePackage(tmpRoot, 'pkg-a', {
+      name: '@lannguyensi/pkg-a',
+      version: '1.0.0',
+      engines: { node: [FORGED] },
+      dependencies: { '@lannguyensi/pkg-b': [FORGED], 'js-yaml': [[FORGED]] },
+    });
+    for (const name of ['pkg-b', 'pkg-c']) {
+      writeWorkspacePackage(tmpRoot, name, { name: `@lannguyensi/${name}`, version: '1.0.0', engines: baseline });
+    }
+    writeWorkspacePackage(tmpRoot, 'pkg-d', { name: [FORGED], version: '1.0.0' }); // no engines
+    writeRootManifests(tmpRoot, {
+      lockPackages: {
+        '': {},
+        'node_modules/minimatch': { version: [FORGED], dependencies: { 'brace-expansion': '^1.0.0' } },
+      },
+    });
+
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    for (const fragment of [
+      'declares engines.node "\\n::error::forged"',
+      'pins "@lannguyensi/pkg-b": "\\n::error::forged"',
+      'declares "js-yaml": "\\n::error::forged"',
+      '- \\n::error::forged is published',
+      'minimatch@\\n::error::forged',
+    ]) {
+      assert.ok(stderr.includes(fragment), `missing ${JSON.stringify(fragment)} in ${stderr}`);
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: an uncaught error whose report cannot be written still ends the run with exit 1', () => {
+  for (const [writeSyncThrows, stderr] of [
+    [1, 'uncaught error (details not printable)\n'],
+    [2, ''],
+  ]) {
+    const r = runScriptInFixtureRoot(['check-pins.js'], { preload: { writeSyncThrows } });
+    assert.deepEqual({ status: r.status, stderr: r.stderr }, { status: 1, stderr });
+  }
+});

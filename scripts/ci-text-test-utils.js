@@ -63,6 +63,7 @@ function preloadSource({
   consoleThrows = false,
   stdoutWriteThrows = false,
   stderrWriteThrows = false,
+  writeSyncThrows = 0,
   execFileSyncReturns = null,
   tmpdirIs = null,
 } = {}) {
@@ -71,6 +72,11 @@ function preloadSource({
     consoleThrows ? 'console.log = () => { throw forged; }; console.error = () => { throw forged; };' : '',
     stdoutWriteThrows ? 'process.stdout.write = () => { throw forged; };' : '',
     stderrWriteThrows ? 'process.stderr.write = () => { throw forged; };' : '',
+    // The first `writeSyncThrows` synchronous writes fail, as on a closed pipe.
+    writeSyncThrows > 0
+      ? `const fs = require('fs'); const write = fs.writeSync; let left = ${writeSyncThrows};` +
+        'fs.writeSync = (...args) => { if (left-- > 0) throw forged; return write(...args); };'
+      : '',
     execFileSyncReturns !== null
       ? `require('child_process').execFileSync = () => ${JSON.stringify(execFileSyncReturns)};`
       : '',

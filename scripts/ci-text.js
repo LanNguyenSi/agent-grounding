@@ -41,18 +41,19 @@ function visible(value) {
 }
 
 /**
- * Returns a shallow copy of `record` in which every string field has gone
- * through `visible()`. For a message builder that interpolates many fields of
- * one violation record: the builder reads the escaped copy, the record itself
- * stays as it is. A field that is not a string is copied as it is: a template
- * literal prints an object as `[object Object]`, and numbers and booleans
- * carry no control character. A caller whose record holds an array of
- * repository text escapes its items itself.
+ * Returns a copy of `record` in which every string field, and every item of
+ * an array field, has gone through `visible()`. For a message builder that
+ * interpolates many fields of one violation record: the builder reads the
+ * escaped copy, the record itself stays as it is. Array items count because
+ * a manifest can hold an array where a string belongs, and a template literal
+ * joins it into text. Numbers, booleans and missing values are copied as they
+ * are; a template literal prints any other object as `[object Object]`.
  */
 function visibleFields(record) {
   const out = {};
   for (const [key, value] of Object.entries(record)) {
-    out[key] = typeof value === 'string' ? visible(value) : value;
+    if (Array.isArray(value)) out[key] = value.map(visible);
+    else out[key] = typeof value === 'string' ? visible(value) : value;
   }
   return out;
 }
