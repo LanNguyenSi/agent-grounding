@@ -30,6 +30,7 @@
 'use strict';
 
 const { execFileSync } = require('child_process');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const PACKAGE_NAME = '@lannguyensi/grounding-mcp';
 const REQUIRED_ENTRIES = ['package.json', 'README.md', 'CHANGELOG.md'];
@@ -43,6 +44,9 @@ function runNpmPackDryRun(pkgName, rootDir) {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json', '-w', pkgName], {
     cwd: rootDir,
     encoding: 'utf8',
+    // Capture npm's stderr instead of passing it through to the log raw: on
+    // a failure it is part of the error message, which run() prints escaped.
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   const parsed = JSON.parse(output);
   return parsed[0];
@@ -101,7 +105,7 @@ function run(rootDir = require('path').join(__dirname, '..'), packFn = runNpmPac
   try {
     result = packFn(PACKAGE_NAME, rootDir);
   } catch (err) {
-    console.error(`grounding-mcp pack-shape check failed: \`npm pack --dry-run\` failed (${err.message}).`);
+    console.error(`grounding-mcp pack-shape check failed: \`npm pack --dry-run\` failed (${visible(err.message)}).`);
     return 1;
   }
 
@@ -114,7 +118,7 @@ function run(rootDir = require('path').join(__dirname, '..'), packFn = runNpmPac
   const { ok, violations } = evaluatePackShape(paths);
   if (!ok) {
     console.error(`grounding-mcp pack-shape check failed (${violations.length} violation(s)):\n`);
-    for (const v of violations) console.error(`  - ${v}`);
+    for (const v of violations) console.error(`  - ${visible(v)}`);
     return 1;
   }
 
@@ -139,5 +143,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

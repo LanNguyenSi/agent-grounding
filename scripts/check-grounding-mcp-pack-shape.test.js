@@ -16,6 +16,13 @@ const {
   evaluatePackShape,
   run,
 } = require('./check-grounding-mcp-pack-shape');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  installFakeCommand,
+  runScriptInFixtureRoot,
+} = require('./ci-text-test-utils');
 
 // ── isTestFilePath ───────────────────────────────────────────────────────
 
@@ -129,6 +136,79 @@ test('run: red when packFn throws', () => {
     throw new Error('npm pack failed');
   };
   assert.equal(run('/does/not/matter', packFn), 1);
+});
+
+// ── escaping of repository text and child output ──
+
+const CLEAN_PACK_JSON = JSON.stringify([
+  { files: [{ path: 'package.json' }, { path: 'README.md' }, { path: 'CHANGELOG.md' }, { path: 'dist/server.js' }] },
+]);
+
+test('run: a packed path and a packFn error message holding a line feed show as escapes and forge no line', () => {
+  const packed = captureConsole(() =>
+    run('/does/not/matter', () => ({
+      files: [
+        { path: 'package.json' },
+        { path: 'README.md' },
+        { path: 'CHANGELOG.md' },
+        { path: 'dist/server.js' },
+        { path: `src/x${FORGED}.ts` },
+      ],
+    })),
+  );
+  assert.equal(packed.result, 1);
+  assertSafeOutput(packed.stderr);
+  assert.ok(packed.stderr.includes('ships source entry "src/x\\n::error::forged.ts"'), packed.stderr);
+
+  const failed = captureConsole(() =>
+    run('/does/not/matter', () => {
+      throw new Error(`Command failed: npm pack${FORGED}`);
+    }),
+  );
+  assert.equal(failed.result, 1);
+  assertSafeOutput(failed.stderr);
+  assert.ok(failed.stderr.includes('failed (Command failed: npm pack\\n::error::forged).'), failed.stderr);
+});
+
+test('CLI: a failing npm shows its stderr only inside the escaped failure message', () => {
+  const r = runScriptInFixtureRoot(['check-grounding-mcp-pack-shape.js'], {
+    setup: (root) => installFakeCommand(path.join(root, 'bin'), 'npm', { stderrText: `npm error${FORGED}\n`, status: 1 }),
+    env: (root) => ({ PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}` }),
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('grounding-mcp pack-shape check failed: `npm pack --dry-run` failed (Command failed: '), lines[0]);
+  assert.ok(lines[0].includes('npm error\\n::error::forged'), lines[0]);
+});
+
+test('CLI: the stderr of a succeeding npm does not reach the log', () => {
+  const r = runScriptInFixtureRoot(['check-grounding-mcp-pack-shape.js'], {
+    setup: (root) =>
+      installFakeCommand(path.join(root, 'bin'), 'npm', {
+        stderrText: `npm warn${FORGED}\n`,
+        stdoutText: CLEAN_PACK_JSON,
+      }),
+    env: (root) => ({ PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}` }),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.match(r.stdout, /^grounding-mcp pack-shape check passed: /);
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  // An entry that is not an object makes `f.path` throw outside the try block.
+  const r = runScriptInFixtureRoot(['check-grounding-mcp-pack-shape.js'], {
+    preload: { execFileSyncReturns: JSON.stringify([{ files: [null] }]) },
+    rootName: `root${FORGED}`,
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('check-grounding-mcp-pack-shape.js: uncaught error: TypeError'), lines[0]);
+  assert.ok(lines[0].includes('root\\n::error::forged'), lines[0]);
 });
 
 test('run: real repo end-to-end -- actual grounding-mcp npm pack --dry-run ships a clean shape', { timeout: 60000 }, () => {

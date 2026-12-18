@@ -74,6 +74,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const PACKAGE_RELATIVE_DIR = path.join('packages', 'grounding-mcp');
 const SCOPE = '@lannguyensi';
@@ -209,6 +210,9 @@ function packTarball(packageDir, destDir) {
   const output = execFileSync('npm', ['pack', '--pack-destination', destDir, '--json'], {
     cwd: packageDir,
     encoding: 'utf8',
+    // Capture npm's stderr instead of passing it through to the log raw: on
+    // a failure it is part of the error message, which run() prints escaped.
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   let parsed;
   try {
@@ -226,7 +230,11 @@ function packTarball(packageDir, destDir) {
  * entry (not this repo's in-tree manifest). Throws if the entry is missing,
  * unparseable, or has no non-empty string `version`. */
 function readTarballVersion(tgzPath) {
-  const content = execFileSync('tar', ['-xOf', tgzPath, 'package/package.json'], { encoding: 'utf8' });
+  const content = execFileSync('tar', ['-xOf', tgzPath, 'package/package.json'], {
+    encoding: 'utf8',
+    // Same as packTarball: tar's stderr stays out of the log.
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
   let pkg;
   try {
     pkg = JSON.parse(content);
@@ -321,7 +329,12 @@ function corruptInstalledPackage(consumerDir, mode) {
  * on the exact bin path and cwd without a real process spawn. */
 function runVersionCommand(consumerDir, execFn = execFileSync) {
   const binPath = path.join(consumerDir, 'node_modules', '.bin', BIN_NAME);
-  const stdout = execFn(binPath, ['--version'], { cwd: consumerDir, encoding: 'utf8' });
+  const stdout = execFn(binPath, ['--version'], {
+    cwd: consumerDir,
+    encoding: 'utf8',
+    // The installed bin is repository code: its stderr stays out of the log.
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
   return stdout.trim();
 }
 
@@ -335,14 +348,14 @@ function evaluateVersionMatch(reportedVersion, expectedVersion) {
   if (reportedVersion === expectedVersion) {
     return {
       ok: true,
-      message: `"${BIN_NAME} --version" reported "${reportedVersion}", matching the packed tarball's own package.json version.`,
+      message: `"${BIN_NAME} --version" reported "${visible(reportedVersion)}", matching the packed tarball's own package.json version.`,
     };
   }
   return {
     ok: false,
     message:
-      `"${BIN_NAME} --version" reported "${reportedVersion}" but the packed tarball's own ` +
-      `package.json declares "${expectedVersion}" (the scratch consumer directory has already been removed).`,
+      `"${BIN_NAME} --version" reported "${visible(reportedVersion)}" but the packed tarball's own ` +
+      `package.json declares "${visible(expectedVersion)}" (the scratch consumer directory has already been removed).`,
   };
 }
 
@@ -379,7 +392,7 @@ function run(options = {}) {
       siblings = findVersionLockedWorkspaceSiblings(rootDir, packageDir);
     } catch (err) {
       console.error(
-        `grounding-mcp pack check failed: could not determine version-locked workspace siblings of ${packageDir}: ${err.message}`,
+        `grounding-mcp pack check failed: could not determine version-locked workspace siblings of ${visible(packageDir)}: ${visible(err.message)}`,
       );
       return 1;
     }
@@ -393,7 +406,7 @@ function run(options = {}) {
       }
     } catch (err) {
       console.error(
-        `grounding-mcp pack check failed: could not pack ${packageDir} or one of its version-locked siblings: ${err.message}`,
+        `grounding-mcp pack check failed: could not pack ${visible(packageDir)} or one of its version-locked siblings: ${visible(err.message)}`,
       );
       return 1;
     }
@@ -402,7 +415,7 @@ function run(options = {}) {
     try {
       expectedVersion = readVersionFn(tgzPath);
     } catch (err) {
-      console.error(`grounding-mcp pack check failed: ${err.message}`);
+      console.error(`grounding-mcp pack check failed: ${visible(err.message)}`);
       return 1;
     }
 
@@ -410,9 +423,9 @@ function run(options = {}) {
       installTarballs([...siblingTgzPaths, tgzPath], consumerDir, execFn);
     } catch (err) {
       const unresolved = extractUnresolvedDependency(err.message || '');
-      const unresolvedNote = unresolved ? ` (unresolved dependency: ${unresolved})` : '';
+      const unresolvedNote = unresolved ? ` (unresolved dependency: ${visible(unresolved)})` : '';
       console.error(
-        `grounding-mcp pack check failed: could not install ${tgzPath} (with ${siblingTgzPaths.length} version-locked sibling tarball(s)): ${err.message}${unresolvedNote} (the scratch consumer directory has already been removed).`,
+        `grounding-mcp pack check failed: could not install ${visible(tgzPath)} (with ${siblingTgzPaths.length} version-locked sibling tarball(s)): ${visible(err.message)}${unresolvedNote} (the scratch consumer directory has already been removed).`,
       );
       return 1;
     }
@@ -420,7 +433,7 @@ function run(options = {}) {
     try {
       corruptInstalledPackage(consumerDir, corrupt);
     } catch (err) {
-      console.error(`grounding-mcp pack check failed: ${err.message}`);
+      console.error(`grounding-mcp pack check failed: ${visible(err.message)}`);
       return 1;
     }
 
@@ -429,7 +442,7 @@ function run(options = {}) {
       reportedVersion = runVersionCommand(consumerDir, execFn);
     } catch (err) {
       console.error(
-        `grounding-mcp pack check failed: could not run "${BIN_NAME} --version": ${err.message} (the scratch consumer directory has already been removed).`,
+        `grounding-mcp pack check failed: could not run "${BIN_NAME} --version": ${visible(err.message)} (the scratch consumer directory has already been removed).`,
       );
       return 1;
     }
@@ -481,5 +494,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

@@ -199,6 +199,7 @@
 'use strict';
 
 const path = require('node:path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const ROOT_ALLOWLIST = Object.freeze([
   'package.json',
@@ -596,7 +597,7 @@ async function main() {
         parsed = JSON.parse(raw);
       } catch (err) {
         process.stderr.write(
-          `release-exception: malformed input on stdin, expected a JSON array of file path strings: ${err.message}\n`,
+          `release-exception: malformed input on stdin, expected a JSON array of file path strings: ${visible(err.message)}\n`,
         );
         process.exitCode = 1;
         return;
@@ -617,8 +618,9 @@ async function main() {
 }
 
 if (require.main === module) {
+  installFatalHandler();
   main().catch((err) => {
-    process.stderr.write(`release-exception: unexpected error: ${err.stack || err}\n`);
+    process.stderr.write(`release-exception: unexpected error: ${visible(err.stack || err)}\n`);
     process.exitCode = 1;
   });
 }

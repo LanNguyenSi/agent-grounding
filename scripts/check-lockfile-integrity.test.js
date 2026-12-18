@@ -21,6 +21,12 @@ const {
   isValidAllowlistEntry,
   run,
 } = require('./check-lockfile-integrity');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+} = require('./ci-text-test-utils');
 
 // ── collectThirdPartyEntries ───────────────────────────────────────────────
 
@@ -532,4 +538,54 @@ test('run(): the real repo package-lock.json passes with a plausible number of c
     `expected a substantial number of third-party lockfile entries, got ${entries.length}`,
   );
   assert.equal(run(rootDir), 0);
+});
+
+// ── escaping of repository text in the output ─────────────────────────────
+
+test('run(): a lockfile key holding a line feed shows as an escape and forges no line', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-lockfile-integrity-hostile-key-'));
+  try {
+    writeFixtureLock(tmpRoot, {
+      '': { name: 'fixture' },
+      [`node_modules/evil${FORGED}`]: { version: '1.0.0' },
+      'node_modules/chalk': {
+        version: '5.6.2',
+        resolved: 'https://registry.npmjs.org/chalk/-/chalk-5.6.2.tgz',
+        integrity: 'sha512-abc',
+      },
+    });
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('  - node_modules/evil\\n::error::forged: missing resolved and integrity'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): an invalid ALLOWLIST entry holding a C1 control character and a legacy command shows as escapes', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-lockfile-integrity-hostile-allowlist-'));
+  try {
+    writeFixtureLock(tmpRoot, { '': { name: 'fixture' } });
+    // JSON.stringify leaves the NEL character and "##[" as they are.
+    const allowlist = [{ key: 'node_modules/x\u0085::error::forged ##[error]', reason: '' }];
+    const { result, stderr } = captureConsole(() => run(tmpRoot, allowlist));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('node_modules/x\\u0085::error::forged #\\x23[error]'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: a package-lock.json that does not parse ends the run with exit 1 and one escaped line, not the default report', () => {
+  const r = runScriptInFixtureRoot(['check-lockfile-integrity.js'], {
+    setup: (root) => fs.writeFileSync(path.join(root, 'package-lock.json'), `{ "packages": "x${FORGED}`),
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('check-lockfile-integrity.js: uncaught error: SyntaxError'), lines[0]);
+  assert.equal(r.stdout, '');
 });

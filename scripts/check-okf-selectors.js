@@ -94,6 +94,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { extractPins } = require('./check-okf-kit-pin');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
 const FIXTURES_DIR = path.join('scripts', 'fixtures', 'okf-selectors');
@@ -396,7 +397,7 @@ function checkFixture(selectors, reportPath, expected, reportLabel) {
 function formatViolation(v) {
   switch (v.reason) {
     case 'jq-failed':
-      return `  - [${v.report}] selector "${v.selector}": ${v.detail}`;
+      return `  - [${v.report}] selector "${v.selector}": ${visible(v.detail)}`;
     case 'not-an-array':
       return `  - [${v.report}] selector "${v.selector}" did not produce a JSON array.`;
     case 'not-a-number':
@@ -426,7 +427,7 @@ function formatViolation(v) {
         `got block=${v.actualBlock}.`
       );
     default:
-      return `  - [${v.report ?? '?'}] ${JSON.stringify(v)}`;
+      return `  - [${visible(v.report ?? '?')}] ${visible(JSON.stringify(v))}`;
   }
 }
 
@@ -437,7 +438,7 @@ function run(rootDir = path.join(__dirname, '..'), ciYamlOverridePath = null) {
   try {
     content = fs.readFileSync(ciYamlPath, 'utf8');
   } catch (err) {
-    console.error(`okf-selectors check failed: could not read ${ciYamlPath} (${err.code ?? err}).`);
+    console.error(`okf-selectors check failed: could not read ${visible(ciYamlPath)} (${visible(err.code ?? err)}).`);
     return 1;
   }
 
@@ -445,7 +446,7 @@ function run(rootDir = path.join(__dirname, '..'), ciYamlOverridePath = null) {
   if (missing.length > 0) {
     console.error(
       `okf-selectors check failed: could not extract ${missing.length} pattern(s) from ` +
-        `${ciYamlPath} -- ci.yml's Citation guard step was edited in a way this check no longer ` +
+        `${visible(ciYamlPath)} -- ci.yml's Citation guard step was edited in a way this check no longer ` +
         `recognizes:\n`,
     );
     for (const name of missing) console.error(`  - missing pattern: "${name}"`);
@@ -460,16 +461,16 @@ function run(rootDir = path.join(__dirname, '..'), ciYamlOverridePath = null) {
 
   const fixtureVersion = readFixtureVersion(rootDir);
   if (!fixtureVersion.ok) {
-    console.error(`okf-selectors check failed: ${fixtureVersion.reason}.`);
+    console.error(`okf-selectors check failed: ${visible(fixtureVersion.reason)}.`);
     return 1;
   }
 
   if (fixtureVersion.version !== pin.version) {
     console.error(
       `okf-selectors check failed: ${FIXTURES_DIR}/${FIXTURE_VERSION_FILE} says the committed ` +
-        `fixtures were generated with okf-kit@${fixtureVersion.version}, but ${ciYamlPath} pins ` +
-        `okf-kit@${pin.version}. Regenerate ${FIXTURES_DIR}/*-report.json against ` +
-        `okf-kit@${pin.version} (see ${FIXTURES_DIR}/README.md "Regenerating") and bump ` +
+        `fixtures were generated with okf-kit@${visible(fixtureVersion.version)}, but ${visible(ciYamlPath)} pins ` +
+        `okf-kit@${visible(pin.version)}. Regenerate ${FIXTURES_DIR}/*-report.json against ` +
+        `okf-kit@${visible(pin.version)} (see ${FIXTURES_DIR}/README.md "Regenerating") and bump ` +
         `${FIXTURE_VERSION_FILE}'s "okfKitVersion" to match before this check can pass again.`,
     );
     return 1;
@@ -495,7 +496,7 @@ function run(rootDir = path.join(__dirname, '..'), ciYamlOverridePath = null) {
   console.log(
     'okf-selectors check passed: all 5 jq selectors and the blocking-verdict line extracted ' +
       `from ci.yml select/evaluate exactly as expected against all 3 ${FIXTURES_DIR}/*-report.json ` +
-      `fixtures (generated with okf-kit@${fixtureVersion.version}, matching ci.yml's pin).`,
+      `fixtures (generated with okf-kit@${visible(fixtureVersion.version)}, matching ci.yml's pin).`,
   );
   return 0;
 }
@@ -523,5 +524,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

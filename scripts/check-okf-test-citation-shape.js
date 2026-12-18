@@ -26,6 +26,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const CITATION_RE =
   /([\w./-]+\.(?:ts|js|mjs|md|yml|yaml|json)):(\d+)(?:-(\d+))?(?:#(\[?\w(?:[\w.-]*\w)?\]?|"[^"\n`]*"))?/g;
@@ -183,7 +184,7 @@ function run(rootDir = path.join(__dirname, '..')) {
 
   if (violations.length > 0) {
     console.error(`OKF test-citation-shape check failed (${violations.length} violation(s)):\n`);
-    for (const v of violations) console.error(`  - [${v.rule}] ${v.message}`);
+    for (const v of violations) console.error(`  - [${v.rule}] ${visible(v.message)}`);
     return { exitCode: 1, summary, violations };
   }
 
@@ -225,5 +226,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

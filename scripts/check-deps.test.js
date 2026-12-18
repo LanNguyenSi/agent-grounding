@@ -21,6 +21,12 @@ const {
   countCheckedDependencies,
   run,
 } = require('./check-deps');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+} = require('./ci-text-test-utils');
 
 // ── extractPackageNameFromSpecifier ────────────────────────────────────────
 
@@ -557,4 +563,45 @@ test('loadWorkspacePackagesWithImports runs against the real repo without throwi
   for (const pkg of workspaces) {
     assert.ok(pkg.importedPackageNames instanceof Set);
   }
+});
+
+// ── escaping of repository text in the output ──────────────────────────────
+
+test('run(): a package name and a dependency name holding a line feed show as escapes and forge no line', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-deps-run-hostile-'));
+  try {
+    const pkgDir = path.join(tmpRoot, 'packages', 'phantom-pkg');
+    fs.mkdirSync(path.join(pkgDir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(pkgDir, 'package.json'),
+      JSON.stringify({
+        name: `phantom${FORGED}`,
+        version: '1.0.0',
+        dependencies: { [`dep${FORGED}`]: '^1.0.0' },
+      }),
+    );
+    fs.writeFileSync(path.join(pkgDir, 'src', 'index.ts'), 'export const noop = () => {};\n');
+
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('  - phantom\\n::error::forged declares "dep\\n::error::forged" in dependencies'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: a package.json that does not parse ends the run with exit 1 and one escaped line, not the default report', () => {
+  const r = runScriptInFixtureRoot(['check-deps.js'], {
+    setup: (root) => {
+      fs.mkdirSync(path.join(root, 'packages', 'bad'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'packages', 'bad', 'package.json'), `{"name": "x${FORGED}`);
+    },
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('check-deps.js: uncaught error: SyntaxError'), lines[0]);
+  assert.equal(r.stdout, '');
 });

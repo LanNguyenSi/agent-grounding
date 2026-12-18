@@ -70,6 +70,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { visible, installFatalHandler } = require('./ci-text');
 
 /**
  * Reads every packages/*\/package.json under `rootDir` and returns an array
@@ -153,6 +154,9 @@ function runNpmPackDryRun(pkgName, rootDir) {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json', '-w', pkgName], {
     cwd: rootDir,
     encoding: 'utf8',
+    // Capture npm's stderr instead of passing it through to the log raw: on
+    // a failure it is part of the error message, which run() prints escaped.
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   const parsed = JSON.parse(output);
   return parsed[0];
@@ -181,18 +185,18 @@ function collectPackEntryViolations(workspacePackages, rootDir, packFn = runNpmP
 
 function formatViolation(violation) {
   if (violation.reason === 'license-missing') {
-    return `  - ${violation.consumer} has no LICENSE file in its package directory.`;
+    return `  - ${visible(violation.consumer)} has no LICENSE file in its package directory.`;
   }
   if (violation.reason === 'license-diverged') {
-    return `  - ${violation.consumer}'s LICENSE file is not byte-identical to the repo root LICENSE.`;
+    return `  - ${visible(violation.consumer)}'s LICENSE file is not byte-identical to the repo root LICENSE.`;
   }
   if (violation.reason === 'files-field-missing-license') {
-    return `  - ${violation.consumer}'s package.json declares a "files" array that does not include "LICENSE".`;
+    return `  - ${visible(violation.consumer)}'s package.json declares a "files" array that does not include "LICENSE".`;
   }
   if (violation.reason === 'pack-entry-missing-license') {
-    return `  - ${violation.consumer}'s \`npm pack --dry-run --json\` file list does not include a LICENSE entry.`;
+    return `  - ${visible(violation.consumer)}'s \`npm pack --dry-run --json\` file list does not include a LICENSE entry.`;
   }
-  return `  - ${violation.consumer}: unrecognized violation reason "${violation.reason}".`;
+  return `  - ${visible(violation.consumer)}: unrecognized violation reason "${visible(violation.reason)}".`;
 }
 
 /**
@@ -209,8 +213,8 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
     workspaces = loadWorkspacePackages(rootDir);
   } catch (err) {
     console.error(
-      `Package LICENSE check failed: could not read the packages/ workspace directory under ${rootDir} ` +
-        `(${err.message}).`,
+      `Package LICENSE check failed: could not read the packages/ workspace directory under ${visible(rootDir)} ` +
+        `(${visible(err.message)}).`,
     );
     return 1;
   }
@@ -231,7 +235,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
 
   const rootLicensePath = path.join(rootDir, 'LICENSE');
   if (!fs.existsSync(rootLicensePath)) {
-    console.error(`Package LICENSE check failed: no root LICENSE file found at ${rootLicensePath}.`);
+    console.error(`Package LICENSE check failed: no root LICENSE file found at ${visible(rootLicensePath)}.`);
     return 1;
   }
   const rootLicense = fs.readFileSync(rootLicensePath);
@@ -242,7 +246,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
   } catch (err) {
     console.error(
       `Package LICENSE check failed: \`npm pack --dry-run\` reporting failed for a publishable workspace ` +
-        `package under ${rootDir} (${err.message}).`,
+        `package under ${visible(rootDir)} (${visible(err.message)}).`,
     );
     return 1;
   }
@@ -288,5 +292,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

@@ -30,6 +30,14 @@ const {
   checkFixture,
   run,
 } = require('./check-okf-selectors');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  installFakeCommand,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const REAL_CI_YAML = path.join(ROOT_DIR, '.github', 'workflows', 'ci.yml');
@@ -383,6 +391,122 @@ test('run(): fail-closed -- fixture-version.json with a blank okfKitVersion exit
   } finally {
     cleanup();
   }
+});
+
+// ── escaping of repository text in the output ──────────────────────────────
+
+test('run(): a ci.yml path that cannot be read, with a line feed in its name, shows as an escape', () => {
+  const bogus = path.join(os.tmpdir(), `check-okf-selectors-missing${FORGED}-ci.yml`);
+  const { result, stderr } = captureConsole(() => run(ROOT_DIR, bogus));
+  assert.equal(result, 1);
+  assertSafeOutput(stderr);
+  assert.ok(stderr.includes('could not read '), stderr);
+  assert.ok(stderr.includes('check-okf-selectors-missing\\n::error::forged-ci.yml (ENOENT)'), stderr);
+});
+
+const HOSTILE_FIXTURE_CASES = [
+  {
+    label: 'a fixture version that differs from the ci.yml pin',
+    mutate: ({ fixturesDir }) =>
+      fs.writeFileSync(path.join(fixturesDir, FIXTURE_VERSION_FILE), JSON.stringify({ okfKitVersion: `0.0.1${FORGED}` })),
+    shown: 'were generated with okf-kit@0.0.1\\n::error::forged, but',
+  },
+  {
+    label: 'a fixture-version.json that does not parse (the JSON.parse excerpt holds the file text)',
+    mutate: ({ fixturesDir }) =>
+      fs.writeFileSync(path.join(fixturesDir, FIXTURE_VERSION_FILE), `{ "okfKitVersion": bad${FORGED} }`),
+    // V8 quotes a window of the file text around the bad token.
+    shown: 'bad\\n::erro',
+  },
+  {
+    label: 'a missing report fixture in a root whose name holds a line feed',
+    rootPrefix: `check-okf-selectors-root${FORGED}-`,
+    mutate: ({ fixturesDir }) => fs.rmSync(path.join(fixturesDir, CLEAN_REPORT)),
+    shown: 'fixture not found at ',
+    shownRoot: 'check-okf-selectors-root\\n::error::forged-',
+  },
+];
+
+for (const { label, mutate, shown, shownRoot, rootPrefix } of HOSTILE_FIXTURE_CASES) {
+  test(`run(): ${label} shows as an escape and forges no line`, () => {
+    const fixtures = setupFullFixturesDir(rootPrefix ?? 'check-okf-selectors-hostile-');
+    try {
+      mutate(fixtures);
+      const { result, stderr } = captureConsole(() => run(fixtures.tmpRoot, REAL_CI_YAML));
+      assert.equal(result, 1);
+      assertSafeOutput(stderr);
+      assert.ok(stderr.includes(shown), stderr);
+      if (shownRoot) assert.ok(stderr.includes(shownRoot), stderr);
+    } finally {
+      fixtures.cleanup();
+    }
+  });
+}
+
+test('run(): a ci.yml read that fails with an error that has no code shows the whole error as an escape', () => {
+  const origRead = fs.readFileSync;
+  try {
+    fs.readFileSync = () => {
+      throw new Error(`read failed${FORGED}`);
+    };
+    const { result, stderr } = captureConsole(() => run(ROOT_DIR));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('(Error: read failed\\n::error::forged).'), stderr);
+  } finally {
+    fs.readFileSync = origRead;
+  }
+});
+
+test('run(): a ci.yml path with a line feed in its name shows as an escape when its patterns are missing and when its pin differs from the fixtures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `check-okf-selectors-ci${FORGED}-`));
+  const fixtures = setupFullFixturesDir('check-okf-selectors-hostile-ci-');
+  try {
+    const hostileCi = path.join(dir, 'ci.yml');
+    fs.writeFileSync(hostileCi, 'name: nothing here\n');
+    const missing = captureConsole(() => run(fixtures.tmpRoot, hostileCi));
+    assert.equal(missing.result, 1);
+    assertSafeOutput(missing.stderr);
+    assert.ok(missing.stderr.includes('check-okf-selectors-ci\\n::error::forged-'), missing.stderr);
+    assert.ok(missing.stderr.includes('could not extract '), missing.stderr);
+
+    // The real ci.yml with a pin the fixtures were not generated with.
+    fs.writeFileSync(hostileCi, REAL_CI_YAML_CONTENT.replace(/okf-kit@\d+\.\d+\.\d+/, 'okf-kit@0.0.1'));
+    const mismatch = captureConsole(() => run(fixtures.tmpRoot, hostileCi));
+    assert.equal(mismatch.result, 1);
+    assertSafeOutput(mismatch.stderr);
+    assert.ok(mismatch.stderr.includes('but '), mismatch.stderr);
+    assert.ok(mismatch.stderr.includes('check-okf-selectors-ci\\n::error::forged-'), mismatch.stderr);
+    assert.ok(mismatch.stderr.includes(' pins okf-kit@0.0.1'), mismatch.stderr);
+  } finally {
+    fixtures.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('run(): the stderr of a failing jq shows as an escape inside the violation line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-okf-selectors-fake-jq-'));
+  const origPath = process.env.PATH;
+  const fixtures = setupFullFixturesDir('check-okf-selectors-fake-jq-root-');
+  try {
+    process.env.PATH = installFakeCommand(dir, 'jq', { stderrText: `jq: error${FORGED}\n`, status: 3 });
+    const { result, stderr } = captureConsole(() => run(fixtures.tmpRoot, REAL_CI_YAML));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('jq exited 3: jq: error\\n::error::forged'), stderr);
+  } finally {
+    process.env.PATH = origPath;
+    fixtures.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-okf-selectors.js', 'check-okf-kit-pin.js'], {
+    preload: { consoleThrows: true },
+  });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-okf-selectors.js');
 });
 
 // ── Citation guard prints no raw finding text ────────────────────────────

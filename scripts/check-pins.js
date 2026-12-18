@@ -120,6 +120,7 @@
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
+const { visibleFields, installFatalHandler } = require('./ci-text');
 
 const INTERNAL_SCOPE_PREFIX = '@lannguyensi/';
 const DEPENDENCY_FIELDS = [
@@ -578,7 +579,10 @@ function collectAdvisoryFloorViolations(workspacePackages, overrides) {
   return violations;
 }
 
-function formatViolation(violation) {
+function formatViolation(rawViolation) {
+  // Every field below can hold repository text (a package name, a range, a
+  // lockfile key): print the escaped copy only.
+  const violation = visibleFields(rawViolation);
   if (violation.reason === 'engines-missing') {
     return (
       `  - ${violation.consumer} is published (not private) but declares no engines.node — ` +
@@ -759,5 +763,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

@@ -67,6 +67,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const ALLOWLIST = [];
 
@@ -197,7 +198,7 @@ function countCheckedEntries(entries, allowlist = ALLOWLIST) {
 }
 
 function formatViolation(violation) {
-  return `  - ${violation.key}: missing ${violation.missing.join(' and ')}`;
+  return `  - ${visible(violation.key)}: missing ${violation.missing.join(' and ')}`;
 }
 
 /**
@@ -241,7 +242,7 @@ function run(rootDir = path.join(__dirname, '..'), allowlist = ALLOWLIST) {
         'in scripts/check-lockfile-integrity.js missing a non-empty string `key` and/or `reason`:\n',
     );
     for (const entry of invalidAllowlistEntries) {
-      console.error(`  - ${JSON.stringify(entry)}`);
+      console.error(`  - ${visible(JSON.stringify(entry))}`);
     }
     console.error(
       '\nEvery ALLOWLIST entry needs an explicit { key: <non-empty string>, reason: <non-empty string> } — ' +
@@ -326,5 +327,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

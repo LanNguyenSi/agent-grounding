@@ -22,6 +22,13 @@ const {
   collectPinCouplingViolations,
   run,
 } = require('./check-okf-kit-pin');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 // ── collectPinCouplingViolations (pure) ─────────────────────────────────────
 
@@ -266,6 +273,59 @@ test('run(): a missing .github/workflows directory exits 1 rather than throwing'
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+// ── escaping of repository text in the output ──────────────────────────────
+
+test('run(): workflow file names holding a line feed show as escapes in the mismatch and unreadable-file lines', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-okf-kit-pin-run-hostile-'));
+  try {
+    writeWorkflow(tmpRoot, `a${FORGED}.yml`, 'jobs:\n  x:\n    steps:\n      - run: npm install -g okf-kit@0.6.0\n');
+    writeWorkflow(tmpRoot, 'ci.yml', 'jobs:\n  y:\n    steps:\n      - run: npm install -g okf-kit@0.5.0\n');
+    // A directory with a .yml name is listed but cannot be read as a file.
+    fs.mkdirSync(path.join(tmpRoot, '.github', 'workflows', `unreadable${FORGED}.yml`));
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('workflows/unreadable\\n::error::forged.yml could not be read (EISDIR).'), stderr);
+    assert.ok(stderr.includes('workflows/a\\n::error::forged.yml=0.6.0, .github/workflows/ci.yml=0.5.0'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): a read and a listing that fail with an error that has no code show the whole error as an escape', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-okf-kit-pin-run-nocode-'));
+  const origRead = fs.readFileSync;
+  const origReaddir = fs.readdirSync;
+  try {
+    writeWorkflow(tmpRoot, 'ci.yml', 'jobs:\n  y:\n    steps:\n      - run: npm install -g okf-kit@0.5.0\n');
+    fs.readFileSync = () => {
+      throw new Error(`read failed${FORGED}`);
+    };
+    const read = captureConsole(() => run(tmpRoot));
+    assert.equal(read.result, 1);
+    assertSafeOutput(read.stderr);
+    assert.ok(read.stderr.includes('could not be read (Error: read failed\\n::error::forged).'), read.stderr);
+
+    fs.readdirSync = () => {
+      throw new Error(`list failed${FORGED}`);
+    };
+    const list = captureConsole(() => run(tmpRoot));
+    assert.equal(list.result, 1);
+    assertSafeOutput(list.stderr);
+    assert.ok(list.stderr.includes('could not list .github/workflows/ (Error: list failed\\n::error::forged).'), list.stderr);
+  } finally {
+    fs.readFileSync = origRead;
+    fs.readdirSync = origReaddir;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-okf-kit-pin.js'], { preload: { consoleThrows: true } });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-okf-kit-pin.js');
 });
 
 // ── Sanity check against the real repo ─────────────────────────────────────
