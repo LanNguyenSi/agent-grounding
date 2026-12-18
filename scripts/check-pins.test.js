@@ -25,6 +25,13 @@ const {
   run,
   ADVISORY_FLOOR_TABLE,
 } = require('./check-pins');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 test('engines guard: passes when all published packages declare the same value (private may omit)', () => {
   const workspaces = [
@@ -898,5 +905,110 @@ test('run(): a clean tree exits 0', () => {
     assert.equal(run(tmpRoot), 0);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+// ── escaping of repository text in the output ─────────────────────────────
+
+test('run(): package names, ranges, pins, engines and lockfile keys holding a line feed show as escapes and forge no line', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-pins-run-hostile-'));
+  try {
+    writeWorkspacePackage(tmpRoot, 'pkg-a', {
+      name: `@lannguyensi/pkg-a${FORGED}`,
+      version: '1.0.0',
+      engines: { node: `>=18${FORGED}` },
+      dependencies: {
+        [`@lannguyensi/ghost${FORGED}`]: '1.0.0', // unknown workspace
+        '@lannguyensi/pkg-b': `9.9.9${FORGED}`, // not satisfied
+        'js-yaml': `not a range${FORGED}`, // curated advisory, unparseable
+      },
+    });
+    writeWorkspacePackage(tmpRoot, 'pkg-b', {
+      name: '@lannguyensi/pkg-b',
+      version: '1.0.0',
+      engines: { node: '>=20' },
+    });
+    writeWorkspacePackage(tmpRoot, 'pkg-c', { name: '@lannguyensi/pkg-c', version: '1.0.0' }); // no engines
+    // Two more packages on the common value make pkg-a the outlier.
+    writeWorkspacePackage(tmpRoot, 'pkg-d', { name: '@lannguyensi/pkg-d', version: '1.0.0', engines: { node: '>=20' } });
+    writeWorkspacePackage(tmpRoot, 'pkg-e', { name: '@lannguyensi/pkg-e', version: '1.0.0', engines: { node: '>=20' } });
+    writeRootManifests(tmpRoot, {
+      lockPackages: {
+        '': {},
+        [`node_modules/evil${FORGED}/node_modules/minimatch`]: {
+          version: '9.0.0',
+          dependencies: { 'brace-expansion': `^1.0.0${FORGED}` },
+        },
+      },
+    });
+
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    const lines = stderr.split('\n');
+    const expectSome = (fragment) =>
+      assert.ok(lines.some((l) => l.includes(fragment)), `missing ${JSON.stringify(fragment)} in ${stderr}`);
+    expectSome('declares engines.node ">=18\\n::error::forged"');
+    expectSome('@lannguyensi/pkg-a\\n::error::forged (dependencies) pins "@lannguyensi/ghost\\n::error::forged"');
+    expectSome('pins "@lannguyensi/pkg-b": "9.9.9\\n::error::forged"');
+    expectSome('declares "js-yaml": "not a range\\n::error::forged"');
+    expectSome('package-lock.json "node_modules/evil\\n::error::forged/node_modules/minimatch" (minimatch@9.0.0)');
+    expectSome('range "^1.0.0\\n::error::forged"');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: a missing packages/ directory, in a root whose name holds a line feed, ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-pins.js'], { rootName: `root${FORGED}` });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-pins.js');
+});
+
+test('run(): an array where a manifest or lockfile should hold a string is printed escaped too', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'check-pins-run-arrays-'));
+  try {
+    const baseline = { node: '>=20' };
+    writeWorkspacePackage(tmpRoot, 'pkg-a', {
+      name: '@lannguyensi/pkg-a',
+      version: '1.0.0',
+      engines: { node: [FORGED] },
+      dependencies: { '@lannguyensi/pkg-b': [FORGED], 'js-yaml': [[FORGED]] },
+    });
+    for (const name of ['pkg-b', 'pkg-c']) {
+      writeWorkspacePackage(tmpRoot, name, { name: `@lannguyensi/${name}`, version: '1.0.0', engines: baseline });
+    }
+    writeWorkspacePackage(tmpRoot, 'pkg-d', { name: [FORGED], version: '1.0.0' }); // no engines
+    writeRootManifests(tmpRoot, {
+      lockPackages: {
+        '': {},
+        'node_modules/minimatch': { version: [FORGED], dependencies: { 'brace-expansion': '^1.0.0' } },
+      },
+    });
+
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    for (const fragment of [
+      'declares engines.node "\\n::error::forged"',
+      'pins "@lannguyensi/pkg-b": "\\n::error::forged"',
+      'declares "js-yaml": "\\n::error::forged"',
+      '- \\n::error::forged is published',
+      'minimatch@\\n::error::forged',
+    ]) {
+      assert.ok(stderr.includes(fragment), `missing ${JSON.stringify(fragment)} in ${stderr}`);
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: an uncaught error whose report cannot be written still ends the run with exit 1', () => {
+  for (const [writeSyncThrows, stderr] of [
+    [1, 'uncaught error (details not printable)\n'],
+    [2, ''],
+  ]) {
+    const r = runScriptInFixtureRoot(['check-pins.js'], { preload: { writeSyncThrows } });
+    assert.deepEqual({ status: r.status, stderr: r.stderr }, { status: 1, stderr });
   }
 });

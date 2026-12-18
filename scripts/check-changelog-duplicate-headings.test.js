@@ -19,6 +19,13 @@ const {
   collectFileViolations,
   run,
 } = require('./check-changelog-duplicate-headings');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 function tmp(name) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `check-dup-headings-${name}-`));
@@ -277,4 +284,90 @@ test('run: fails loudly on zero CHANGELOG.md files found (vacuous-pass guard)', 
 test('run: real repo sanity check -- clean today (no pre-existing duplicate or ambiguous heading survives)', () => {
   const rootDir = path.join(__dirname, '..');
   assert.equal(run(rootDir), 0);
+});
+
+// ── escaping of repository text in the output ──────────────────────────
+
+// One value per character class `visible()` handles, each ending in text
+// that would be a forged workflow command at the start of a line.
+const HOSTILE = [
+  ['LF', 'a\n::error::forged', 'a\\n::error::forged'],
+  ['CR', 'a\r::error::forged', 'a\\r::error::forged'],
+  ['backspace', 'a\x08b', 'a\\x08b'],
+  ['ESC', 'a\x1b[2J', 'a\\x1b[2J'],
+  ['tab (kept as it is)', 'a\tb', 'a\tb'],
+  ['DEL', 'a\x7fb', 'a\\x7fb'],
+  ['NEL (C1)', 'a\u0085::error::forged', 'a\\u0085::error::forged'],
+  ['U+2028', 'a\u2028::error::forged', 'a\\u2028::error::forged'],
+  ['U+2029', 'a\u2029::error::forged', 'a\\u2029::error::forged'],
+  ['legacy ##[ command', 'a##[error]b', 'a#\\x23[error]b'],
+];
+
+for (const [label, value, shown] of HOSTILE) {
+  test(`run: ${label} in a package directory name shows as an escape and forges no line`, () => {
+    const tmpRoot = tmp('run-hostile');
+    try {
+      const dir = path.join(tmpRoot, 'packages', value);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'CHANGELOG.md'),
+        '# Changelog\n\n## 0.12.0, 2026-09-21\n\n### Added\n\n- a\n\n### Added\n\n- c\n\n## 0.13.0 (2026-10-01)\n',
+      );
+      const { result, stderr } = captureConsole(() => run(tmpRoot));
+      assert.equal(result, 1);
+      assertSafeOutput(stderr);
+      assert.ok(stderr.includes(`  - packages/${shown}/CHANGELOG.md: dated section "0.12.0" has 2 "### Added" headings.`), stderr);
+      assert.ok(stderr.includes(`  - packages/${shown}/CHANGELOG.md: heading "## 0.13.0 (2026-10-01)" looks`), stderr);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+}
+
+// Text that sits inside one line of the file cannot hold a line feed, so
+// the version, the ### kind and the ambiguous heading carry other characters.
+test('run: a version, a ### kind and an ambiguous heading with control characters show as escapes and forge no line', () => {
+  const tmpRoot = tmp('run-hostile-text');
+  try {
+    fs.mkdirSync(path.join(tmpRoot, 'packages', 'pkg'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpRoot, 'packages', 'pkg', 'CHANGELOG.md'),
+      '# Changelog\n\n## 0.12.0\u2028::error::forged, 2026-09-21\n\n### Added\u0085::error::forged\n\n- a\n\n' +
+        '### Added\u0085::error::forged\n\n- c\n\n## 0.13.0 (a\r::error::forged)\n',
+    );
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(
+      stderr.includes('dated section "0.12.0\\u2028::error::forged" has 2 "### Added\\u0085::error::forged" headings.'),
+      stderr,
+    );
+    assert.ok(stderr.includes('heading "## 0.13.0 (a\\r::error::forged)"'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run: a root directory whose name holds a line feed shows as an escape in the zero-files message', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `check-dup-headings-root${FORGED}-`));
+  try {
+    const { result, stderr } = captureConsole(() => run(tmpRoot));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('root\\n::error::forged-'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CLI: a CHANGELOG.md that cannot be read ends the run with exit 1 and one escaped line, not the default report', () => {
+  const r = runScriptInFixtureRoot(['check-changelog-duplicate-headings.js'], {
+    rootName: `root${FORGED}`,
+    // A directory named CHANGELOG.md exists (so it is scanned) but cannot be read as a file.
+    setup: (root) => fs.mkdirSync(path.join(root, 'CHANGELOG.md')),
+  });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-changelog-duplicate-headings.js');
+  assert.ok(r.stderr.includes('EISDIR'), r.stderr);
+  assert.equal(r.stdout, '');
 });

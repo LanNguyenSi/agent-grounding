@@ -113,6 +113,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const INTERNAL_SCOPE_PREFIX = '@lannguyensi/';
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
@@ -370,7 +371,7 @@ function countCheckedDependencies(workspacePackages, allowlist = ALLOWLIST) {
 
 function formatViolation(violation) {
   return (
-    `  - ${violation.consumer} declares "${violation.dependency}" in dependencies, but no file under ` +
+    `  - ${visible(violation.consumer)} declares "${visible(violation.dependency)}" in dependencies, but no file under ` +
     `its src/ imports or requires it. Remove the dependency if it's genuinely unused, or add it to the ` +
     `ALLOWLIST in scripts/check-deps.js with a reason if it's used dynamically, from a bin script outside ` +
     `src/, or via config.`
@@ -456,5 +457,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

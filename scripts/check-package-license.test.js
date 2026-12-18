@@ -27,6 +27,14 @@ const {
   collectPackEntryViolations,
   run,
 } = require('./check-package-license');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  installFakeCommand,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 const MIT_TEXT = 'MIT License\n\nCopyright (c) 2026 Test\n';
 
@@ -396,4 +404,110 @@ test('run(): the real repo, with the real npm pack --dry-run, exits 0 for every 
   const rootDir = path.join(__dirname, '..');
   const exitCode = run(rootDir);
   assert.equal(exitCode, 0);
+});
+
+// ── escaping of repository text and child output ──────────────────────────
+
+test('run(): a package name and root paths holding a line feed show as escapes and forge no line', () => {
+  // The first package breaks three per-package checks at once, the second one a fourth.
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `check-license-hostile${FORGED}-`));
+  try {
+    writeWorkspacePackage(tmpRoot, 'pkg-a', { name: `@x/evil${FORGED}`, private: false, files: ['dist'] });
+    // A second package whose LICENSE differs from the root one.
+    const diverged = writeWorkspacePackage(tmpRoot, 'pkg-b', { name: `@x/other${FORGED}`, private: false, files: ['LICENSE'] });
+    fs.writeFileSync(path.join(diverged, 'LICENSE'), 'a different license text\n');
+    writeRootLicense(tmpRoot);
+    const { result, stderr } = captureConsole(() =>
+      run(tmpRoot, (name) => ({ files: name.startsWith('@x/evil') ? [{ path: 'dist/index.js' }] : [{ path: 'LICENSE' }] })),
+    );
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    for (const line of [
+      "  - @x/evil\\n::error::forged has no LICENSE file in its package directory.",
+      '  - @x/evil\\n::error::forged\'s package.json declares a "files" array that does not include "LICENSE".',
+      "  - @x/evil\\n::error::forged's `npm pack --dry-run --json` file list does not include a LICENSE entry.",
+      "  - @x/other\\n::error::forged's LICENSE file is not byte-identical to the repo root LICENSE.",
+    ]) {
+      assert.ok(stderr.split('\n').includes(line), `missing ${JSON.stringify(line)} in ${stderr}`);
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run(): a root without packages/ and a root without LICENSE, with a line feed in the root name, show it as an escape', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `check-license-hostile-root${FORGED}-`));
+  try {
+    const noPackages = captureConsole(() => run(tmpRoot, () => ({ files: [] })));
+    assert.equal(noPackages.result, 1);
+    assertSafeOutput(noPackages.stderr);
+    assert.ok(noPackages.stderr.includes('check-license-hostile-root\\n::error::forged-'), noPackages.stderr);
+
+    writeWorkspacePackage(tmpRoot, 'pkg-a', { name: '@x/a', private: false });
+    const noLicense = captureConsole(() => run(tmpRoot, () => ({ files: [] })));
+    assert.equal(noLicense.result, 1);
+    assertSafeOutput(noLicense.stderr);
+    assert.ok(noLicense.stderr.includes('found at '), noLicense.stderr);
+    assert.ok(noLicense.stderr.includes('check-license-hostile-root\\n::error::forged-'), noLicense.stderr);
+
+    writeRootLicense(tmpRoot);
+    const packFails = captureConsole(() =>
+      run(tmpRoot, () => {
+        throw new Error(`Command failed: npm pack${FORGED}`);
+      }),
+    );
+    assert.equal(packFails.result, 1);
+    assertSafeOutput(packFails.stderr);
+    assert.ok(packFails.stderr.includes('Command failed: npm pack\\n::error::forged)'), packFails.stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+function setupLicenseFixtureRoot(root) {
+  const dir = writeWorkspacePackage(root, 'pkg-a', { name: '@x/a', private: false });
+  fs.writeFileSync(path.join(dir, 'LICENSE'), MIT_TEXT);
+  writeRootLicense(root);
+}
+
+function fakeBinEnv(root) {
+  return { PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}` };
+}
+
+test('CLI: the stderr of a failing npm appears only inside the escaped failure message', () => {
+  const r = runScriptInFixtureRoot(['check-package-license.js'], {
+    setup: (root) => {
+      setupLicenseFixtureRoot(root);
+      installFakeCommand(path.join(root, 'bin'), 'npm', { stderrText: `npm error${FORGED}\n`, status: 1 });
+    },
+    env: fakeBinEnv,
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('Package LICENSE check failed: `npm pack --dry-run` reporting failed'), lines[0]);
+  assert.ok(lines[0].includes('npm error\\n::error::forged'), lines[0]);
+});
+
+test('CLI: the stderr of a succeeding npm does not reach the log', () => {
+  const r = runScriptInFixtureRoot(['check-package-license.js'], {
+    setup: (root) => {
+      setupLicenseFixtureRoot(root);
+      installFakeCommand(path.join(root, 'bin'), 'npm', {
+        stderrText: `npm warn${FORGED}\n`,
+        stdoutText: JSON.stringify([{ files: [{ path: 'LICENSE' }] }]),
+      });
+    },
+    env: fakeBinEnv,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.match(r.stdout, /^Package LICENSE check passed: /);
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-package-license.js'], { preload: { consoleThrows: true } });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-package-license.js');
 });

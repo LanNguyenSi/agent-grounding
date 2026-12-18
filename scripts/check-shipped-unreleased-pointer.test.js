@@ -30,6 +30,14 @@ const {
   collectPackageViolations,
   run,
 } = require('./check-shipped-unreleased-pointer');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  installFakeCommand,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 function writePkg(tmpRoot, dirName, files) {
   const pkgDir = path.join(tmpRoot, 'packages', dirName);
@@ -982,3 +990,127 @@ test(
     );
   },
 );
+
+// ── escaping of repository text and child output ──────────────────────────
+
+function writeManifest(tmpRoot, dirName, pkg) {
+  fs.writeFileSync(path.join(tmpRoot, 'packages', dirName, 'package.json'), JSON.stringify(pkg));
+}
+
+test('run: package names and file names holding a line feed show as escapes in the violation line and the passing line', () => {
+  const tmpRoot = tmp('run-hostile-names');
+  try {
+    // A package with a dangling pointer in a file whose name holds a line feed.
+    writePkg(tmpRoot, 'bad', {
+      'CHANGELOG.md': CHANGELOG_EMPTY,
+      [`NOTES${FORGED}.md`]: 'See CHANGELOG.md [Unreleased] for what is coming next.\n',
+    });
+    writeManifest(tmpRoot, 'bad', { name: `@x/bad${FORGED}`, private: false });
+    const badPack = stubPackFn([...BASE_SHIPPED, 'CHANGELOG.md', `NOTES${FORGED}.md`]);
+    const red = captureConsole(() => run(tmpRoot, badPack));
+    assert.equal(red.result, 1);
+    assertSafeOutput(red.stderr);
+    assert.ok(
+      red.stderr.includes("  - @x/bad\\n::error::forged: NOTES\\n::error::forged.md points at CHANGELOG.md's [Unreleased] section"),
+      red.stderr,
+    );
+
+    // The same package name on a clean tree: the passing summary line prints it.
+    fs.writeFileSync(path.join(tmpRoot, 'packages', 'bad', `NOTES${FORGED}.md`), 'No pointer.\n');
+    const green = captureConsole(() => run(tmpRoot, badPack));
+    assert.equal(green.result, 0);
+    assertSafeOutput(green.stdout);
+    assert.ok(green.stdout.includes('(@x/bad\\n::error::forged: 2 file(s) scanned)'), green.stdout);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run: a coverage-invariant failure naming a package and a pack error with a line feed shows them as escapes', () => {
+  const tmpRoot = tmp('run-hostile-invariant');
+  try {
+    writePkg(tmpRoot, 'pkg', { 'CHANGELOG.md': CHANGELOG_EMPTY, 'README.md': 'fine' });
+    writeManifest(tmpRoot, 'pkg', { name: `@x/pkg${FORGED}`, private: false, files: [`dist${FORGED}`] });
+
+    const packThrows = captureConsole(() =>
+      run(tmpRoot, () => {
+        throw new Error(`Command failed: npm pack${FORGED}`);
+      }),
+    );
+    assert.equal(packThrows.result, 1);
+    assertSafeOutput(packThrows.stderr);
+    assert.ok(
+      packThrows.stderr.includes('pack listing for @x/pkg\\n::error::forged threw (Command failed: npm pack\\n::error::forged)'),
+      packThrows.stderr,
+    );
+
+    const missingEntry = captureConsole(() => run(tmpRoot, stubPackFn(BASE_SHIPPED)));
+    assert.equal(missingEntry.result, 1);
+    assertSafeOutput(missingEntry.stderr);
+    assert.ok(missingEntry.stderr.includes('"files" entry "dist\\n::error::forged"'), missingEntry.stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('run: a root whose name holds a line feed shows as an escape when packages/ cannot be read', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `check-unreleased-ptr-root${FORGED}-`));
+  try {
+    const { result, stderr } = captureConsole(() => run(tmpRoot, stubPackFn(BASE_SHIPPED)));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('check-unreleased-ptr-root\\n::error::forged-'), stderr);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+function setupPointerFixtureRoot(root) {
+  const pkgDir = path.join(root, 'packages', 'pub');
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@x/pub', private: false }));
+  fs.writeFileSync(path.join(pkgDir, 'CHANGELOG.md'), CHANGELOG_EMPTY);
+  fs.writeFileSync(path.join(pkgDir, 'README.md'), 'Nothing dangling here.\n');
+}
+
+function fakeBinEnv(root) {
+  return { PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}` };
+}
+
+test('CLI: the stderr of a failing npm appears only inside the escaped failure message', () => {
+  const r = runScriptInFixtureRoot(['check-shipped-unreleased-pointer.js'], {
+    setup: (root) => {
+      setupPointerFixtureRoot(root);
+      installFakeCommand(path.join(root, 'bin'), 'npm', { stderrText: `npm error${FORGED}\n`, status: 1 });
+    },
+    env: fakeBinEnv,
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('Shipped-[Unreleased]-pointer check failed: coverage invariant violated: '), lines[0]);
+  assert.ok(lines[0].includes('npm error\\n::error::forged'), lines[0]);
+});
+
+test('CLI: the stderr of a succeeding npm does not reach the log', () => {
+  const r = runScriptInFixtureRoot(['check-shipped-unreleased-pointer.js'], {
+    setup: (root) => {
+      setupPointerFixtureRoot(root);
+      installFakeCommand(path.join(root, 'bin'), 'npm', {
+        stderrText: `npm warn${FORGED}\n`,
+        stdoutText: JSON.stringify([{ files: [{ path: 'package.json' }, { path: 'README.md' }, { path: 'CHANGELOG.md' }] }]),
+      });
+    },
+    env: fakeBinEnv,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.match(r.stdout, /^Shipped-\[Unreleased\]-pointer check passed: /);
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-shipped-unreleased-pointer.js'], { preload: { consoleThrows: true } });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-shipped-unreleased-pointer.js');
+});

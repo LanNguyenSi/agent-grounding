@@ -37,6 +37,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 // Matches "## 0.2.2, 2026-05-03", "## [0.2.2] - 2026-05-03", and the same
 // two shapes with an en dash (\u2013) or em dash (\u2014) in place of the
@@ -184,7 +185,7 @@ function collectFileViolations(relPath, text, allowlist = ALLOWLIST) {
 function run(rootDir = path.join(__dirname, '..'), allowlist = ALLOWLIST) {
   const relPaths = findChangelogPaths(rootDir);
   if (relPaths.length === 0) {
-    console.error(`CHANGELOG duplicate-heading check failed: found 0 CHANGELOG.md files under ${rootDir}.`);
+    console.error(`CHANGELOG duplicate-heading check failed: found 0 CHANGELOG.md files under ${visible(rootDir)}.`);
     return 1;
   }
 
@@ -198,10 +199,10 @@ function run(rootDir = path.join(__dirname, '..'), allowlist = ALLOWLIST) {
     console.error(`CHANGELOG duplicate-heading check failed (${violations.length} violation(s)):\n`);
     for (const v of violations) {
       if (v.type === 'duplicate-heading') {
-        console.error(`  - ${v.file}: dated section "${v.version}" has ${v.count} "### ${v.kind}" headings.`);
+        console.error(`  - ${visible(v.file)}: dated section "${visible(v.version)}" has ${v.count} "### ${visible(v.kind)}" headings.`);
       } else {
         console.error(
-          `  - ${v.file}: heading "${v.heading}" looks version-shaped but does not match a recognized dated-section ` +
+          `  - ${visible(v.file)}: heading "${visible(v.heading)}" looks version-shaped but does not match a recognized dated-section ` +
             'format (## <version>, <date> or ## [<version>] - <date>, optionally with an en/em dash separator).',
         );
       }
@@ -238,5 +239,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

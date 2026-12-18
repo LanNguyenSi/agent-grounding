@@ -57,6 +57,12 @@ const {
   parseCorruptArg,
   run,
 } = require('./check-grounding-mcp-pack');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+} = require('./ci-text-test-utils');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const GROUNDING_MCP_DIR = path.join(REPO_ROOT, 'packages', 'grounding-mcp');
@@ -699,4 +705,219 @@ test('findVersionLockedWorkspaceSiblings: an explicit (non-glob) workspaces path
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+// ── escaping of repository text and child output ──────────────────────────
+
+// A root with a real, tiny `packages/grounding-mcp`: `run()` packs it for
+// real (npm pack of a dependency-free package works offline) and the
+// install and version-check calls are injected.
+function makeTinyPackRoot(root) {
+  fs.mkdirSync(path.join(root, 'packages', 'grounding-mcp'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'tiny-root', private: true, workspaces: ['packages/*'] }),
+  );
+  fs.writeFileSync(
+    path.join(root, 'packages', 'grounding-mcp', 'package.json'),
+    JSON.stringify({ name: '@lannguyensi/grounding-mcp', version: '1.0.0' }),
+  );
+}
+
+const HOSTILE_RUN_CASES = [
+  {
+    label: 'a failed install (npm stderr with an unresolved dependency)',
+    options: {
+      execFn: () => {
+        throw new Error(`npm error code E404\nnpm error 404 requested resource 'evil${FORGED}' could not be found\n`);
+      },
+      readVersionFn: () => '1.0.0',
+    },
+    shown: ['(unresolved dependency: evil\\n::error::forged)', 'npm error code E404\\nnpm error 404'],
+  },
+  {
+    label: 'a failed version command',
+    options: {
+      execFn: (cmd) => {
+        if (cmd === 'npm') return '';
+        throw new Error(`spawn failed${FORGED}`);
+      },
+      readVersionFn: () => '1.0.0',
+    },
+    shown: ['could not run "grounding-mcp --version": spawn failed\\n::error::forged'],
+  },
+  {
+    label: 'a version the binary reports that differs from the tarball',
+    options: {
+      execFn: (cmd) => (cmd === 'npm' ? '' : `9.9.9${FORGED}\n`),
+      readVersionFn: () => `1.0.0${FORGED}`,
+    },
+    // `runVersionCommand` trims the reported text: the break inside it stays.
+    shown: ['reported "9.9.9\\n::error::forged" but', 'declares "1.0.0\\n::error::forged"'],
+  },
+  {
+    label: 'a failed read of the tarball version',
+    options: { execFn: () => '', readVersionFn: () => { throw new Error(`bad tarball${FORGED}`); } },
+    shown: ['pack check failed: bad tarball\\n::error::forged'],
+  },
+  {
+    label: 'an unknown --corrupt mode',
+    options: { corrupt: `weird${FORGED}`, execFn: () => '', readVersionFn: () => '1.0.0' },
+    shown: ['pack check failed: unknown corrupt mode: weird\\n::error::forged'],
+  },
+];
+
+for (const { label, options, shown } of HOSTILE_RUN_CASES) {
+  test(`run(): ${label} shows repository and child text as escapes and forges no line`, { timeout: 60000 }, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-check-hostile-run-'));
+    try {
+      makeTinyPackRoot(root);
+      const { result, stderr } = captureConsole(() => run({ rootDir: root, ...options }));
+      assert.equal(result, 1);
+      assertSafeOutput(stderr);
+      for (const text of shown) assert.ok(stderr.includes(text), `missing ${JSON.stringify(text)} in ${stderr}`);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('run(): a version both sides agree on, holding a line feed, shows as an escape in the passing line', { timeout: 60000 }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-check-hostile-pass-'));
+  try {
+    makeTinyPackRoot(root);
+    const { result, stdout } = captureConsole(() =>
+      run({ rootDir: root, execFn: (cmd) => (cmd === 'npm' ? '' : `1.0.0${FORGED}\n`), readVersionFn: () => `1.0.0${FORGED}` }),
+    );
+    assert.equal(result, 0);
+    assertSafeOutput(stdout);
+    assert.ok(stdout.includes('reported "1.0.0\\n::error::forged", matching'), stdout);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('run(): a root whose name holds a line feed shows as an escape when packing fails (npm rejects a manifest without a version)', { timeout: 60000 }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `pack-check-root${FORGED}-`));
+  try {
+    makeTinyPackRoot(root);
+    fs.writeFileSync(path.join(root, 'packages', 'grounding-mcp', 'package.json'), JSON.stringify({ name: '@lannguyensi/grounding-mcp' }));
+    const { result, stderr } = captureConsole(() => run({ rootDir: root }));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('could not pack '), stderr);
+    assert.ok(stderr.includes('pack-check-root\\n::error::forged-'), stderr);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('run(): a temp directory whose name holds a line feed shows as an escape in the install failure (tarball path)', { timeout: 60000 }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-check-hostile-tmp-root-'));
+  const hostileTmp = fs.mkdtempSync(path.join(os.tmpdir(), `pack-check-tmp${FORGED}-`));
+  const origTmpdir = process.env.TMPDIR;
+  try {
+    makeTinyPackRoot(root);
+    process.env.TMPDIR = hostileTmp; // os.tmpdir() reads it on every call
+    const { result, stderr } = captureConsole(() =>
+      run({
+        rootDir: root,
+        execFn: () => {
+          throw new Error('npm install failed');
+        },
+        readVersionFn: () => '1.0.0',
+      }),
+    );
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('could not install '), stderr);
+    assert.ok(stderr.includes('pack-check-tmp\\n::error::forged-'), stderr);
+  } finally {
+    if (origTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = origTmpdir;
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(hostileTmp, { recursive: true, force: true });
+  }
+});
+
+test('run(): a root directory whose name holds a line feed shows as an escape when its workspaces cannot be read', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `pack-check-root${FORGED}-`));
+  try {
+    const { result, stderr } = captureConsole(() => run({ rootDir: root }));
+    assert.equal(result, 1);
+    assertSafeOutput(stderr);
+    assert.ok(stderr.includes('root\\n::error::forged-'), stderr);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The CLI runs with `npm` and `tar` replaced by scripts on PATH, so what the
+// children print on stderr is under the test's control.
+function fakeBinEnv(root) {
+  return { PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}` };
+}
+
+function writeFakeBin(root, name, body) {
+  const dir = path.join(root, 'bin');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+}
+
+test('CLI: the stderr of npm pack, tar and the installed bin stays out of the log when they succeed', { timeout: 60000 }, () => {
+  const r = runScriptInFixtureRoot(['check-grounding-mcp-pack.js'], {
+    setup: (root) => {
+      makeTinyPackRoot(root);
+      writeFakeBin(root, 'npm', [
+        `echo 'npm warn${FORGED.replace('\n', ' ')}' >&2`,
+        'case "$1" in',
+        `  pack) printf '%s' '[{"filename":"x.tgz"}]' ;;`,
+        '  install)',
+        '    mkdir -p node_modules/.bin',
+        `    printf '#!/bin/sh\\necho bin-noise >&2\\necho 1.0.0\\n' > node_modules/.bin/grounding-mcp`,
+        '    chmod +x node_modules/.bin/grounding-mcp ;;',
+        'esac',
+      ].join('\n'));
+      writeFakeBin(root, 'tar', `echo 'tar noise' >&2\nprintf '%s' '{"version":"1.0.0"}'`);
+    },
+    env: fakeBinEnv,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.match(r.stdout, /^grounding-mcp pack check passed: /);
+});
+
+test('CLI: the stderr of a failing npm pack and a failing tar appears only inside the escaped failure message', { timeout: 60000 }, () => {
+  const failing = (name, extra) =>
+    runScriptInFixtureRoot(['check-grounding-mcp-pack.js'], {
+      setup: (root) => {
+        makeTinyPackRoot(root);
+        writeFakeBin(root, 'npm', name === 'npm' ? `printf 'npm error\\n::error::forged-line\\n' >&2\nexit 1` : `printf '%s' '[{"filename":"x.tgz"}]'`);
+        writeFakeBin(root, 'tar', `printf 'tar: bad\\n::error::forged-line\\n' >&2\nexit 1`);
+      },
+      env: fakeBinEnv,
+      ...extra,
+    });
+  for (const name of ['npm', 'tar']) {
+    const r = failing(name);
+    assert.equal(r.status, 1, name);
+    assertSafeOutput(r.stderr, `${name} stderr`);
+    const lines = r.stderr.split('\n').filter((l) => l !== '');
+    assert.equal(lines.length, 1, `${name}: ${r.stderr}`);
+    assert.ok(lines[0].startsWith('grounding-mcp pack check failed: '), lines[0]);
+    assert.ok(lines[0].includes('\\n::error::forged-line'), lines[0]);
+  }
+});
+
+test('CLI: an error no branch catches ends the run with exit 1 and one escaped line', () => {
+  // The scratch directory cannot be created: `mkdtempSync` throws outside every try block.
+  const r = runScriptInFixtureRoot(['check-grounding-mcp-pack.js'], {
+    preload: { tmpdirIs: `/nonexistent-dir${FORGED}` },
+  });
+  assert.equal(r.status, 1);
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('check-grounding-mcp-pack.js: uncaught error: Error: ENOENT'), lines[0]);
+  assert.ok(lines[0].includes('/nonexistent-dir\\n::error::forged'), lines[0]);
 });

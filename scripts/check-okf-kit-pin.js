@@ -30,6 +30,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const WORKFLOWS_DIR = '.github/workflows';
 // Requires a real semver-shaped version (digits.digits.digits, optional
@@ -105,7 +106,7 @@ function collectPinCouplingViolations(occurrences, unreadable = []) {
 
 function formatViolation(v) {
   if (v.reason === 'unreadable-file') {
-    return `  - ${v.file} could not be read (${v.code}).`;
+    return `  - ${visible(v.file)} could not be read (${visible(v.code)}).`;
   }
   if (v.reason === 'zero-pins-found') {
     return (
@@ -113,7 +114,7 @@ function formatViolation(v) {
       'Expected at least one (okf-staleness.yml and ci.yml both pin it today).'
     );
   }
-  const list = v.occurrences.map((o) => `${o.file}=${o.version}`).join(', ');
+  const list = v.occurrences.map((o) => `${visible(o.file)}=${visible(o.version)}`).join(', ');
   return `  - okf-kit pin mismatch: ${list}. Keep every "npm install -g okf-kit@..." pin identical, including within the same file.`;
 }
 
@@ -123,7 +124,7 @@ function run(rootDir = path.join(__dirname, '..')) {
     files = listWorkflowFiles(rootDir);
   } catch (err) {
     console.error(
-      `okf-kit pin-coupling check failed: could not list ${WORKFLOWS_DIR}/ (${err.code ?? err}).`,
+      `okf-kit pin-coupling check failed: could not list ${WORKFLOWS_DIR}/ (${visible(err.code ?? err)}).`,
     );
     return 1;
   }
@@ -151,7 +152,7 @@ function run(rootDir = path.join(__dirname, '..')) {
 
   console.log(
     `okf-kit pin-coupling check passed: ${occurrences.length} pin occurrence(s) across ` +
-      `${files.length} workflow file(s), all okf-kit@${occurrences[0].version}.`,
+      `${files.length} workflow file(s), all okf-kit@${visible(occurrences[0].version)}.`,
   );
   return 0;
 }
@@ -171,5 +172,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }

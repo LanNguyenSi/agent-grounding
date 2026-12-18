@@ -49,6 +49,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const {
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -915,4 +920,66 @@ test('CLI: valid JSON on stdin that is not an array of strings exits non-zero', 
       encoding: 'utf8',
     });
   }, /Command failed/);
+});
+
+// ── escaping of repository text on stderr ──────────────────────────────────
+
+// Unlike `execFileSync`, `spawnSync` keeps stdout and stderr apart and
+// returns them with a failing exit code.
+
+test('CLI: malformed JSON on stdin shows its excerpt of the input as one escaped stderr line, stdout stays empty', () => {
+  const r = runScriptInFixtureRoot(['release-exception.js'], { input: `[\n::error::forged` });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(
+    lines[0].startsWith('release-exception: malformed input on stdin, expected a JSON array of file path strings: '),
+    lines[0],
+  );
+  // V8 quotes the input text in its parse error.
+  assert.ok(lines[0].includes('[\\n::error::forged'), lines[0]);
+});
+
+test('CLI: an unexpected error shows its stack as one escaped stderr line, stdout stays empty', () => {
+  const r = runScriptInFixtureRoot(['release-exception.js'], {
+    input: JSON.stringify(PR_190_FILES),
+    preload: { stdoutWriteThrows: true },
+  });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assertSafeOutput(r.stderr, 'stderr');
+  const lines = r.stderr.split('\n').filter((l) => l !== '');
+  assert.equal(lines.length, 1, r.stderr);
+  assert.ok(lines[0].startsWith('release-exception: unexpected error: Error: boom\\n::error::forged\\n    at '), lines[0]);
+});
+
+test('CLI: an error thrown while reporting an error ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['release-exception.js'], {
+    input: JSON.stringify(PR_190_FILES),
+    preload: { stdoutWriteThrows: true, stderrWriteThrows: true },
+  });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'release-exception.js');
+});
+
+// The checker scripts are also `require`d (by their tests, and by
+// merge-approval.yml for this file): loading one must not change how the
+// host process treats an uncaught error.
+const CHECKER_SCRIPTS = fs
+  .readdirSync(__dirname)
+  .filter((f) => /^(check-.*|release-exception)\.js$/.test(f) && !f.endsWith('.test.js'))
+  .sort();
+
+test('requiring a checker script registers no uncaught-error handler (every script, so none is missed)', () => {
+  assert.equal(CHECKER_SCRIPTS.length, 12, `expected the 11 check-*.js scripts and release-exception.js: ${CHECKER_SCRIPTS}`);
+  for (const script of CHECKER_SCRIPTS) {
+    const code =
+      `const before = process.listenerCount('uncaughtException');` +
+      `require(${JSON.stringify(path.join(__dirname, script))});` +
+      `process.stdout.write(String(process.listenerCount('uncaughtException') - before));`;
+    const out = execFileSync(process.execPath, ['-e', code], { encoding: 'utf8', cwd: __dirname });
+    assert.equal(out, '0', `${script} registered an uncaughtException handler on require`);
+  }
 });

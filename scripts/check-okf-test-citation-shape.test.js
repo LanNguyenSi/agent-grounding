@@ -22,6 +22,13 @@ const {
   TEST_HEAD_RE,
   TEST_CLOSE_RE,
 } = require('./check-okf-test-citation-shape');
+const {
+  FORGED,
+  captureConsole,
+  assertSafeOutput,
+  runScriptInFixtureRoot,
+  assertEscapedUncaughtReport,
+} = require('./ci-text-test-utils');
 
 // ── collectTestCitations ─────────────────────────────────────────────────
 
@@ -232,4 +239,37 @@ test('run(): sanity check against this repo\'s real docs/okf/ bundle', () => {
   assert.equal(result.violations.length, 0);
   assert.ok(result.summary.testCitationsChecked >= 1);
   assert.equal(result.summary.skipped, 0);
+});
+
+// ── escaping of repository text in the output ──────────────────────────────
+
+const HOSTILE_DOC_CASES = [
+  { rule: 'shape', citation: '`tests/foo.test.ts:2-3#"x"`', shown: 'cites a *.test.ts target but its range' },
+  { rule: 'unresolved', citation: '`tests/nope.test.ts:1-3#"x"`', shown: 'could not be resolved on disk' },
+  { rule: 'traversal', citation: '`../x.test.ts:2-4#"x"`', shown: 'which is rejected' },
+];
+
+for (const { rule, citation, shown } of HOSTILE_DOC_CASES) {
+  test(`run(): a doc file name holding a line feed shows as an escape in a ${rule} violation and forges no line`, () => {
+    const tmpRoot = buildFixtureRepo();
+    try {
+      fs.writeFileSync(
+        path.join(tmpRoot, 'docs', 'okf', `doc${FORGED}.md`),
+        `---\ntype: invariant\nsources:\n  - tests/foo.test.ts\n---\n\nSee ${citation} for detail.\n`,
+      );
+      const { result, stderr } = captureConsole(() => run(tmpRoot));
+      assert.equal(result.exitCode, 1);
+      assertSafeOutput(stderr);
+      assert.ok(stderr.includes('doc\\n::error::forged.md:'), stderr);
+      assert.ok(stderr.includes(shown), stderr);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+}
+
+test('CLI: a missing docs/okf directory, in a root whose name holds a line feed, ends the run with exit 1 and one escaped line', () => {
+  const r = runScriptInFixtureRoot(['check-okf-test-citation-shape.js'], { rootName: `root${FORGED}` });
+  assert.equal(r.status, 1);
+  assertEscapedUncaughtReport(r.stderr, 'check-okf-test-citation-shape.js');
 });

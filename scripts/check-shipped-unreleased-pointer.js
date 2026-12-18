@@ -74,6 +74,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { visible, installFatalHandler } = require('./ci-text');
 
 const UNRELEASED_HEADING_RE = /^##\s*\[?unreleased\]?\s*$/i;
 const NEXT_HEADING_RE = /^##\s/;
@@ -195,6 +196,9 @@ function runNpmPackDryRun(pkgName, rootDir) {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json', '-w', pkgName], {
     cwd: rootDir,
     encoding: 'utf8',
+    // Capture npm's stderr instead of passing it through to the log raw: on
+    // a failure it is part of the error message, which run() prints escaped.
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   const parsed = JSON.parse(output);
   const result = parsed[0];
@@ -388,7 +392,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
     workspaces = loadWorkspacePackages(rootDir);
   } catch (err) {
     console.error(
-      `Shipped-[Unreleased]-pointer check failed: could not read packages/ under ${rootDir} (${err.message}).`,
+      `Shipped-[Unreleased]-pointer check failed: could not read packages/ under ${visible(rootDir)} (${visible(err.message)}).`,
     );
     return 1;
   }
@@ -409,7 +413,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
       result = collectPackageViolations(pkg, rootDir, packFn);
     } catch (err) {
       if (err instanceof CoverageInvariantError) {
-        console.error(`Shipped-[Unreleased]-pointer check failed: coverage invariant violated: ${err.message}.`);
+        console.error(`Shipped-[Unreleased]-pointer check failed: coverage invariant violated: ${visible(err.message)}.`);
         return 1;
       }
       throw err;
@@ -421,7 +425,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
   if (violations.length > 0) {
     console.error(`Shipped-[Unreleased]-pointer check failed (${violations.length} violation(s)):\n`);
     for (const v of violations) {
-      console.error(`  - ${v.consumer}: ${v.file} points at CHANGELOG.md's [Unreleased] section, which is empty.`);
+      console.error(`  - ${visible(v.consumer)}: ${visible(v.file)} points at CHANGELOG.md's [Unreleased] section, which is empty.`);
     }
     console.error(
       '\nEither give the [Unreleased] section content, or remove/update the dangling pointer in the shipped file.',
@@ -430,7 +434,7 @@ function run(rootDir = path.join(__dirname, '..'), packFn = runNpmPackDryRun) {
   }
 
   const countsSummary = scannedCounts.length > 0
-    ? ` (${scannedCounts.map((s) => `${s.name}: ${s.count} file(s) scanned`).join(', ')})`
+    ? ` (${scannedCounts.map((s) => `${visible(s.name)}: ${s.count} file(s) scanned`).join(', ')})`
     : ' (none needed scanning: every Unreleased section already has content)';
   console.log(
     `Shipped-[Unreleased]-pointer check passed: ${publishable.length} publishable workspace package(s) checked${countsSummary}; ` +
@@ -460,5 +464,6 @@ module.exports = {
 };
 
 if (require.main === module) {
+  installFatalHandler();
   main();
 }
