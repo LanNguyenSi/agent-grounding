@@ -35,6 +35,7 @@ The seven packages above (other than understanding-gate) each carry their own ve
 
 ### Changed
 
+- A new `workflow-guard` check runs the slop-detector `workflow-slop` pack over the workflow files on every pull request against `master` and every push to it. It fails when a statement in a registered npm audit gate block of `audit.yml` changes; after reviewing the change, enter the new digest the finding prints in `slop.config.yml`. The check does not cover the `env:` and `if:` of the gate step.
 - Documentation: the root README now opens with a plain-language scenario of what the framework prevents, and the `grounding-sdk` and `grounding-mcp` READMEs open with the problem they solve.
 - Dependency updates: `renovate.json` extends the shared `github>LanNguyenSi/renovate-config` preset (weekly grouped patch/minor pull requests, 7-day minimum release age, no automerge, majors only through the Dependency Dashboard).
 - CI: the okf-kit pin moves from 0.18.0 to 0.29.0 in `ci.yml` and `okf-staleness.yml` together, the okf-staleness workflow is re-synced to the okf-kit template (text that a pull request controls, such as file names and messages, now reaches the job summary and the annotations only escaped), and the okf-selectors fixtures are regenerated against 0.29.0. CI only; no package code change.
