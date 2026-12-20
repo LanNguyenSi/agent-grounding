@@ -1,0 +1,19 @@
+# Read by .github/workflows/workflow-guard.yml (slop-detector `workflow-slop`
+# pack). The npm audit gates in audit.yml classify their own result, a form
+# the pack does not model. Each digest below registers one reviewed `run:`
+# block: any change to its statements turns the guard red until the new text
+# is reviewed and the new digest (printed by the finding) is entered here. A
+# digest covers the statements of its `run:` block only, not the `env:` or
+# the `if:` of the step.
+#
+# npm-audit-gate: the step "npm audit gate (high/critical fail)", its own
+# block. It reads npm's printed text and takes npm's exit status 0 as clean
+# without checking the output: a wrong exit status 0 from npm itself would
+# pass this step. It is the only high and critical gate of this repository.
+packs:
+  workflow-slop: true
+
+workflow:
+  auditGateTemplates:
+    - name: npm-audit-gate
+      sha256: "039827d6b99e8648dad25933d62413fd94e32de33be03c0d46cea225b7b6f0ec"
