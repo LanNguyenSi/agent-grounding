@@ -1,6 +1,7 @@
 # Log
 
 <!-- Add new entries at the top, newest first. -->
+- 2026-12-22T16:39:39Z, re-stamp of `solution-acceptance-verdict-contract.md` after the change to runs created without a repository; the new paragraph and the moved citations were read against the code.
 - 2026-12-22T15:28:39Z, the acceptance gate blocks a run whose `run-base` marker says `none` (a run created without a repository), whatever other base marker stands beside it. `solution-acceptance-verdict-contract.md` describes the new case and the `'no-repository'` kind, and its line citations into `ow-run-completeness.ts` and `solution-verdict.ts` were re-pointed to the moved lines.
 - 2026-12-20T14:36:59Z, re-stamp of `grounding-stack-overview.md` after a CHANGELOG entry on the new `workflow-guard` check, below the cited range, which is unchanged; no claim changed.
 - 2026-12-18T15:38:33Z, re-stamp of `grounding-stack-overview.md` and `merge-approval-gate-mechanics.md` after the checker scripts began to print repository text only escaped (`scripts/ci-text.js`). What `check-grounding-mcp-pack.js` packs, installs and compares, and the verdict `release-exception.js` writes to stdout, are unchanged; no claim and no citation of either doc changed. `CHANGELOG.md`, a source of the first doc, had also gained one bullet about a lockfile update. Line citations into these scripts in older entries of this log moved by the added lines and stay as they were written.
