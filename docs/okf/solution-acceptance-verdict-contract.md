@@ -506,7 +506,7 @@ OW run files under `<repoPath>/.ai/runs/`:
   run created without a repository. A value counts as `none` when its first
   word is `none`, in any case: whatever is neither letter nor digit is skipped
   before the word and ends it
-  (`ow-run-completeness.ts:576-577#"(?![\p{L}\p{N}_])/iu.test(value);"`).
+  (`ow-run-completeness.ts:579-580#"(?![\p{L}\p{N}])/iu.test(value);"`).
   `selectRunBase` checks every `run-base = <value>` on every unkeyed marker
   line, and every keyed marker line that matches this worktree (a later
   duplicate of its key included), before any marker is selected, so neither a
