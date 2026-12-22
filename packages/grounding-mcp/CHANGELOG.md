@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.15.1, 2026-12-22
+
 ### Security
 
 - **A run created without a repository no longer accepts a change.** `orchestrator-workflow run new --no-repo` records `run-base = none` for such a run, but the gate read a marker beside it: with a matching keyed `run-base[<key>]` marker, or with a commit line before the `none` line, the run bound the change and gave no blocker, also for the spellings `NONE`, `none-->` and `none` followed by a remark. Now a value whose first word is `none` (in any case, whatever punctuation stands around it), read from any `run-base = <value>` on an unkeyed marker line or from any matching keyed marker, blocks with one message that says to start a run for the change; the date fallback is not used. A run that was accepted this way blocks on the next evaluation. A `none` marker alone already blocked, with a message about a malformed marker.
