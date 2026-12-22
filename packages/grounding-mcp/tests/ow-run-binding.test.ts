@@ -272,6 +272,13 @@ describe('owBlockersFor — run-base marker binding', () => {
     ['none; with a remark', (head) => [unkeyedLine('none; see below'), keyedLine(head)]],
     ['none(x)', (head) => [unkeyedLine('none(no repo)'), keyedLine(head)]],
     ['a quoted none', (head) => [unkeyedLine('"none"'), keyedLine(head)]],
+    ['(none)', (head) => [unkeyedLine('(none)'), keyedLine(head)]],
+    ['<none>', (head) => [unkeyedLine('<none>'), keyedLine(head)]],
+    ['_none_', (head) => [unkeyedLine('_none_'), keyedLine(head)]],
+    [
+      'a keyed none under the same key in another case',
+      (head) => [keyedLine(head), '<!-- solution-acceptance: run-base[LOCAL] = none -->'],
+    ],
     ['a commit and a none marker on one line', (head) => [`${unkeyedLine(head)} ${noneLine}`]],
     ['a TODO and a none marker on one line, beside a key', (head) => [`${unkeyedLine('TODO')} ${noneLine}`, keyedLine(head)]],
     ['a second value glued to the first', (head) => [unkeyedLine(`${head};run-base=none`)]],
@@ -469,6 +476,23 @@ describe('owBlockersFor — linked git worktrees via the .ai/run pointer', () =>
     makeRunAt(path.join(wt, '.ai', 'runs', '2026-02-02-stale'), { finalStatus: 'blocked' });
 
     await expect(owBlockersFor(wt)).resolves.toEqual([]);
+  });
+
+  // The worktree's own key is tried first; the later key still decides here.
+  it('linked worktree: a none under the main repository key blocks beside a commit under the worktree key', async () => {
+    const { wt, m } = makeLinkedWorktreeRepo('attached');
+    const runDir = path.join(tmp, 'workspace-none', '.ai', 'runs', '2026-01-01-r');
+    makeRunAt(runDir, {
+      goalLines: [
+        `<!-- solution-acceptance: run-base[wt-attached] = ${m} -->`,
+        '<!-- solution-acceptance: run-base[main] = none -->',
+      ],
+    });
+    writePointer(wt, runDir);
+
+    const blockers = await owBlockersFor(wt);
+    expect(blockers).toHaveLength(1);
+    expect(blockers[0]).toContain('was created without a repository');
   });
 
   it('keyed run-base at the fork point is selected over a stale unkeyed base', async () => {

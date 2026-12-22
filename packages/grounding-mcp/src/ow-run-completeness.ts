@@ -70,7 +70,7 @@
 //     Verifying that binding against the current git change (ancestry, fork
 //     point, date heuristic) is the verdict layer's job — this module stays
 //     free of subprocess calls.
-//   - A run that binds no repository: a `run-base` value whose leading word is
+//   - A run that binds no repository: a `run-base` value whose first word is
 //     `none` (see `isNoRepositoryValue`) says the run was created without a
 //     repository, so it can never accept a change of one. ANY `run-base =
 //     <value>` on ANY unkeyed marker line decides, whatever keyed or unkeyed
@@ -80,7 +80,10 @@
 //     keyed marker line, a `none` marker line inside a fenced code block is
 //     read as a real one; a mention inside a sentence is not a marker line.
 //     Accepted residual: a marker split over two lines, and a marker name in
-//     another case, are not read for this.
+//     another case, are not read for this. A keyed marker counts only as a
+//     whole line, so a keyed `none` comment behind a commit marker on one line
+//     is not read. A mention of `run-base = none` in the remark of an unkeyed
+//     marker line does count and blocks.
 //   - Active-run resolution, pointer-first: the caller's worktree root (found
 //     by walking up from `repoPath` for the nearest `.git` entry, file,
 //     directory, OR dangling symlink — an `fs.lstatSync` presence check, so a
@@ -569,12 +572,12 @@ function isUnkeyedRunBaseMarkerLine(line: string): boolean {
 // a second marker written without a space after the first one is found too.
 const UNKEYED_RUN_BASE_VALUES = /run-base\s*=\s*(?=(\S+))/g;
 /**
- * True when a raw `run-base` value says the run binds no repository: its
- * leading word, after an optional opening quote, is `none` in any case, not
- * followed by a letter, digit or underscore.
+ * True when a raw `run-base` value says the run binds no repository: its first
+ * word is `none` in any case. Whatever is neither letter nor digit is skipped
+ * before the word and ends it.
  */
 function isNoRepositoryValue(value: string): boolean {
-  return /^["'`\u00ab\u2018\u201c\u201e]?none(?![\p{L}\p{N}_])/iu.test(value);
+  return /^[^\p{L}\p{N}]*none(?![\p{L}\p{N}])/iu.test(value);
 }
 
 // Fenced code block detector (grounding-mcp CHANGELOG 0.10.0, with a
