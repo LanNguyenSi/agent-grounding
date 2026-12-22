@@ -70,14 +70,17 @@
 //     Verifying that binding against the current git change (ancestry, fork
 //     point, date heuristic) is the verdict layer's job — this module stays
 //     free of subprocess calls.
-//   - A run that binds no repository: the value `none` in a `run-base` marker
-//     says the run was created without a repository, so it can never accept a
-//     change of one. ANY unkeyed marker line with that value decides, whatever
-//     keyed or unkeyed markers stand beside it, and so does a matching keyed
-//     marker with that value (`runBaseKind: 'no-repository'`, with its own
-//     blocker reason). Like a keyed marker line, a `none` marker line inside a
-//     fenced code block is read as a real one; a mention inside a sentence is
-//     not a marker line.
+//   - A run that binds no repository: a `run-base` value whose leading word is
+//     `none` (see `isNoRepositoryValue`) says the run was created without a
+//     repository, so it can never accept a change of one. ANY `run-base =
+//     <value>` on ANY unkeyed marker line decides, whatever keyed or unkeyed
+//     markers stand beside it, and so does ANY keyed marker matching this
+//     worktree, a later duplicate of its key included
+//     (`runBaseKind: 'no-repository'`, with its own blocker reason). Like a
+//     keyed marker line, a `none` marker line inside a fenced code block is
+//     read as a real one; a mention inside a sentence is not a marker line.
+//     Accepted residual: a marker split over two lines, and a marker name in
+//     another case, are not read for this.
 //   - Active-run resolution, pointer-first: the caller's worktree root (found
 //     by walking up from `repoPath` for the nearest `.git` entry, file,
 //     directory, OR dangling symlink — an `fs.lstatSync` presence check, so a
@@ -263,8 +266,8 @@ export interface OwRunCompleteness {
    *     — `runBase` is non-null.
    *   - `'todo'`: the selected marker (keyed or unkeyed) still carries the
    *     template's `TODO` placeholder — `runBase` is null.
-   *   - `'no-repository'`: an unkeyed marker line, or the matching keyed
-   *     marker, carries the value `none` (see the module docstring); the
+   *   - `'no-repository'`: an unkeyed marker line, or a matching keyed
+   *     marker, carries a `none` value (see the module docstring); the
    *     reader has already pushed its own explicit blocker reason into
    *     `reasons`; `runBase` is null.
    *   - `'absent'`: no applicable marker at all (no goal file, OW not
@@ -562,13 +565,16 @@ function isUnkeyedRunBaseMarkerLine(line: string): boolean {
   return UNKEYED_RUN_BASE_LINE_START.test(line) && matchMarker(line, 'run-base', '\\S+') !== null;
 }
 
+// Every `run-base = <value>` on a line. The value sits in a lookahead so that
+// a second marker written without a space after the first one is found too.
+const UNKEYED_RUN_BASE_VALUES = /run-base\s*=\s*(?=(\S+))/g;
 /**
- * True when a raw `run-base` value says the run binds no repository. A comment
- * terminator written without a space (`none-->`) is part of the raw capture
- * and is cut off before the comparison.
+ * True when a raw `run-base` value says the run binds no repository: its
+ * leading word, after an optional opening quote, is `none` in any case, not
+ * followed by a letter, digit or underscore.
  */
 function isNoRepositoryValue(value: string): boolean {
-  return value.split('-->')[0].toLowerCase() === 'none';
+  return /^["'`\u00ab\u2018\u201c\u201e]?none(?![\p{L}\p{N}_])/iu.test(value);
 }
 
 // Fenced code block detector (grounding-mcp CHANGELOG 0.10.0, with a
@@ -792,10 +798,10 @@ function malformedRunBaseReasons(malformedLines: MalformedRunBaseLine[]): string
  * validation of a sha happens here: the raw value is handed to the verdict
  * layer, which validates it (strict hex) BEFORE any git invocation.
  *
- * The value `none` (see `isNoRepositoryValue`) is decided here and never
- * handed on: every unkeyed marker line is checked for it BEFORE any keyed
- * marker is selected, and a matching keyed marker with it gives the same
- * result (`runBaseKind: 'no-repository'`, `runBase` null, one reason naming
+ * A value saying `none` (see `isNoRepositoryValue`) is decided here and never
+ * handed on: BEFORE any marker is selected, every value on every unkeyed
+ * marker line and every keyed marker line matching one of `keys` is checked
+ * for it (`runBaseKind: 'no-repository'`, `runBase` null, one reason naming
  * `runName`).
  *
  * Keyed selection: all well-formed keyed markers (`run-base[<key>] =
@@ -841,19 +847,23 @@ function selectRunBase(goal: string | null, keys: string[], runName: string): Ru
     ],
   };
 
-  // Every line, not `unkeyed`: that is the first mention only, and another
-  // marker may stand before the `none` one.
-  const saysNoRepository = goal
-    .split(/\r?\n/)
-    .filter(isUnkeyedRunBaseMarkerLine)
-    .some((line) => isNoRepositoryValue(matchMarker(line, 'run-base', '\\S+') ?? ''));
+  // Every line and every value, not `unkeyed` or `keyedMarkers`: those hold
+  // the first mention only, and another one may stand before the `none` one.
+  const candidateKeys = new Set(keys.map((key) => key.toLowerCase()));
+  const saysNoRepository = goal.split(/\r?\n/).some((line) => {
+    const keyed = line.match(KEYED_RUN_BASE_STRICT);
+    if (keyed !== null) {
+      return candidateKeys.has(keyed[1].trim().toLowerCase()) && isNoRepositoryValue(keyed[2]);
+    }
+    if (!isUnkeyedRunBaseMarkerLine(line)) return false;
+    return Array.from(line.matchAll(UNKEYED_RUN_BASE_VALUES), (m) => m[1]).some(isNoRepositoryValue);
+  });
   if (saysNoRepository) return noRepository;
 
   for (const key of keys) {
     const lowerKey = key.toLowerCase();
     const found = keyedMarkers.find((km) => km.key.toLowerCase() === lowerKey);
     if (found !== undefined) {
-      if (isNoRepositoryValue(found.value)) return noRepository;
       const resolved = resolvedMarker(found.value);
       return { ...resolved, reasons: malformedReasons };
     }

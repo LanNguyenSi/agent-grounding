@@ -267,6 +267,14 @@ describe('owBlockersFor — run-base marker binding', () => {
     ['none followed by a remark', (head) => [unkeyedLine('none (no repo)'), keyedLine(head)]],
     ['a none marker line inside a code fence', (head) => ['```', noneLine, '```', keyedLine(head)]],
     ['a matching keyed marker with the value none', () => [keyedLine('none')]],
+    ['a keyed none after a keyed commit of the same key', (head) => [keyedLine(head), keyedLine('none')]],
+    ['none, then a comma and a remark', (head) => [unkeyedLine('none, no repository change'), keyedLine(head)]],
+    ['none; with a remark', (head) => [unkeyedLine('none; see below'), keyedLine(head)]],
+    ['none(x)', (head) => [unkeyedLine('none(no repo)'), keyedLine(head)]],
+    ['a quoted none', (head) => [unkeyedLine('"none"'), keyedLine(head)]],
+    ['a commit and a none marker on one line', (head) => [`${unkeyedLine(head)} ${noneLine}`]],
+    ['a TODO and a none marker on one line, beside a key', (head) => [`${unkeyedLine('TODO')} ${noneLine}`, keyedLine(head)]],
+    ['a second value glued to the first', (head) => [unkeyedLine(`${head};run-base=none`)]],
     ['a none run dated in the future', () => [noneLine], '2999-01-01-run'],
   ])('a run without a repository blocks: %s', async (_name, goalLines, runName = '2000-01-02-run') => {
     const { repo, head } = makeLocalRepo();
@@ -290,6 +298,11 @@ describe('owBlockersFor — run-base marker binding', () => {
 
   it.each<[string, (head: string) => string[]]>([
     ['an unkeyed TODO beside a matching keyed marker', (head) => [unkeyedLine('TODO'), keyedLine(head)]],
+    ['a word that only starts with none', (head) => [unkeyedLine('nonesuch'), keyedLine(head)]],
+    [
+      'a keyed none of another repository beside a matching keyed marker',
+      (head) => [keyedLine(head), '<!-- solution-acceptance: run-base[other] = none -->'],
+    ],
     [
       'the none marker quoted in a sentence after a commit marker',
       (head) => [unkeyedLine(head), `A run without a repository records \`${noneLine}\` instead.`],
