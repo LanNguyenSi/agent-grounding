@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- **A run created without a repository no longer accepts a change.** `orchestrator-workflow run create` records `run-base = none` for such a run, but the gate read a marker beside it: with a matching keyed `run-base[<key>]` marker, or with a commit line before the `none` line, the run bound the change and gave no blocker, also for the spellings `NONE`, `none-->` and `none` followed by a remark. Now any unkeyed marker line with the value `none`, and a matching keyed marker with it, blocks with one message that says to start a run for the change; the date fallback is not used. A run that was accepted this way blocks on the next evaluation. A `none` marker alone already blocked, with a message about a malformed marker.
+
 ### Changed
 
 - Docs only: the OKF verdict-contract note, this package's README, the solution-acceptance gate reference, and the interop vendored-verifier header now describe harness as a former consumer of the verdict marker: harness 1.0.0 removed the solution-acceptance pack, so no shipped consumer verifies the marker today. The marker contract itself (location, 7-key shape, alg/signature, HMAC/key-file contract, `solution_gate` semantics) is unchanged; no behavior change.
