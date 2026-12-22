@@ -306,6 +306,7 @@ describe('owBlockersFor — run-base marker binding', () => {
   it.each<[string, (head: string) => string[]]>([
     ['an unkeyed TODO beside a matching keyed marker', (head) => [unkeyedLine('TODO'), keyedLine(head)]],
     ['a word that only starts with none', (head) => [unkeyedLine('nonesuch'), keyedLine(head)]],
+    ['none as a later word', (head) => [unkeyedLine('origin/none'), keyedLine(head)]],
     [
       'a keyed none of another repository beside a matching keyed marker',
       (head) => [keyedLine(head), '<!-- solution-acceptance: run-base[other] = none -->'],

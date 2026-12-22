@@ -572,9 +572,9 @@ function isUnkeyedRunBaseMarkerLine(line: string): boolean {
 // a second marker written without a space after the first one is found too.
 const UNKEYED_RUN_BASE_VALUES = /run-base\s*=\s*(?=(\S+))/g;
 /**
- * True when a raw `run-base` value says the run binds no repository: its first
- * word is `none` in any case. Whatever is neither letter nor digit is skipped
- * before the word and ends it.
+ * True when a raw `run-base` value (the text up to the first space) says the
+ * run binds no repository: its first word is `none` in any case. Whatever is
+ * neither letter nor digit is skipped before the word and ends it.
  */
 function isNoRepositoryValue(value: string): boolean {
   return /^[^\p{L}\p{N}]*none(?![\p{L}\p{N}])/iu.test(value);

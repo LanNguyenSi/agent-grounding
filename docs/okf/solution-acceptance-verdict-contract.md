@@ -503,9 +503,9 @@ OW run files under `<repoPath>/.ai/runs/`:
 
   **A run that binds no repository never accepts a change.** The value `none`
   in a `run-base` marker is what the orchestrator-workflow kit records for a
-  run created without a repository. A value counts as `none` when its first
-  word is `none`, in any case: whatever is neither letter nor digit is skipped
-  before the word and ends it
+  run created without a repository. A value (the text up to the first space)
+  counts as `none` when its first word is `none`, in any case: whatever is
+  neither letter nor digit is skipped before the word and ends it
   (`ow-run-completeness.ts:579-580#"(?![\p{L}\p{N}])/iu.test(value);"`).
   `selectRunBase` checks every `run-base = <value>` on every unkeyed marker
   line, and every keyed marker line that matches this worktree (a later
