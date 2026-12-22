@@ -3,7 +3,7 @@ type: invariant
 title: Solution-acceptance verdict contract — why the marker lives outside the ledger
 description: A "done" verdict is derived from a real preflight+OW run, HEAD-pinned, and written to an XDG state marker outside the agent-writable evidence-ledger because ledger rows are forgeable via ledger_add.
 tags: [solution-acceptance, verdicts, anti-hacking, trust-boundary]
-timestamp: 2026-12-02T19:31:57Z
+timestamp: 2026-12-22T16:39:39Z
 sources:
   - packages/grounding-mcp/src/solution-verdict.ts
   - packages/grounding-mcp/src/solution-attempt-log.ts
@@ -33,7 +33,7 @@ Four properties hold, stated verbatim as the anti-hacking contract in the header
 
 1. **Derived, not claimed** — `ready` comes from preflight's real run; the caller
    supplies no result.
-2. **Producer != solver**: `evaluateSolution` (`solution-verdict.ts:667#"export async function evaluateSolution("`) *runs* preflight; the evaluator
+2. **Producer != solver**: `evaluateSolution` (`solution-verdict.ts:669#"export async function evaluateSolution("`) *runs* preflight; the evaluator
    accepts no check-list argument. Preflight loads the repository's configuration from
    the worktree when it runs, so this is not a guarantee that configuration was
    committed; it is a guarantee that the caller cannot replace the executed check set
@@ -140,7 +140,7 @@ timestamp, source }` (`solution-verdict.ts:75#"source: string;"`), plus, since 0
 `source` is `'preflight'`. The 7-key shape is pinned by this contract; harness's
 solution-acceptance pack, removed in harness 1.0.0, was a consumer that pinned it; see the
 `writeVerdict` docblock at `packages/grounding-mcp/src/solution-verdict.ts:189-200#"write-or-throw behavior."` ("`alg` + `signature` in addition to the 7
-pinned fields", mirroring that consumer). The comments at `solution-verdict.ts:654#"OW state flows entirely through the"` and `solution-verdict.ts:780#"(Signing, which DOES add"`
+pinned fields", mirroring that consumer). The comments at `solution-verdict.ts:656#"OW state flows entirely through the"` and `solution-verdict.ts:782#"(Signing, which DOES add"`
 scope the OW arms: they fold into `ready`/`blockers` only and do NOT add fields. `alg`/`signature` are the one addition
 to that pinning rule, and deliberately additive-only (see "Verdict marker signing"
 below): they are optional on the TypeScript type only because a hand-constructed
@@ -300,23 +300,23 @@ marker yet or the complete, final one, never a half-written one.
 `evaluateSolution` returns an `error` for an invalid `id`, an unresolvable git HEAD, a
 missing `preflight` binary (ENOENT), malformed JSON/core, or a process outcome outside
 exit `0` plus `ready:true` and exit `1` plus `ready:false`, without a signal or invocation
-error (`packages/grounding-mcp/src/solution-verdict.ts:667-762#"invalid execution outcome"`). For writable marker storage, a valid-id
+error (`packages/grounding-mcp/src/solution-verdict.ts:669-764#"invalid execution outcome"`). For writable marker storage, a valid-id
 evaluation invalidates its earlier same-id marker before any such error return; deletion
 failure is explicit and the old marker may remain. The binary is
-`SOLUTION_PREFLIGHT_BIN ?? 'preflight'` (`packages/grounding-mcp/src/solution-verdict.ts:709#"SOLUTION_PREFLIGHT_BIN ?? 'preflight'"`); `writeVerdict`, and therefore signing,
+`SOLUTION_PREFLIGHT_BIN ?? 'preflight'` (`packages/grounding-mcp/src/solution-verdict.ts:711#"SOLUTION_PREFLIGHT_BIN ?? 'preflight'"`); `writeVerdict`, and therefore signing,
 is reached only after a valid core and accepted execution outcome, and, since the
 attempt lifecycle, only when the optional `preWriteGuard` passed by the attempt
 registry does not veto the write. The one caller that vetoes is a holder whose lock the
 lock library reported compromised: it writes no marker for its attempt and returns an
 explicit error
-(`packages/grounding-mcp/src/solution-verdict.ts:765-822#"const markerPath = writeVerdict(verdict);"`).
+(`packages/grounding-mcp/src/solution-verdict.ts:767-824#"const markerPath = writeVerdict(verdict);"`).
 
 ### The OW process-completeness arm (cross-repo coupling)
 
 Beyond preflight's technical floor, `solution_evaluate` folds in **orchestrator-workflow
 (OW) process-completeness** via `owBlockersFor` (`solution-verdict.ts:394#"export async function owBlockersFor"`), whose blockers are folded into
-`ready` and `blockers` only (`solution-verdict.ts:797#"...pf.blockers, ...owBlockers"`): `ready = pf.ready && owBlockers.length === 0`
-(`solution-verdict.ts:796#"owBlockers.length === 0"`). Each OW blocker is prefixed `orchestrator-workflow: ` (`solution-verdict.ts:408#"orchestrator-workflow: "`).
+`ready` and `blockers` only (`solution-verdict.ts:799#"...pf.blockers, ...owBlockers"`): `ready = pf.ready && owBlockers.length === 0`
+(`solution-verdict.ts:798#"owBlockers.length === 0"`). Each OW blocker is prefixed `orchestrator-workflow: ` (`solution-verdict.ts:408#"orchestrator-workflow: "`).
 
 `ow-run-completeness.ts` is a **pure, side-effect-free reader** (no subprocess, no
 mutation — comment `ow-run-completeness.ts:3#"Pure, side-effect-free read"`, spelled out again at `ow-run-completeness.ts:9-11#"here writes, spawns, or mutates."`: "This module only READS...
@@ -327,7 +327,7 @@ OW run files under `<repoPath>/.ai/runs/`:
   up from `repoPath` for the nearest `.git` entry — a directory, a linked
   worktree's `.git` FILE, or even a DANGLING symlink, checked with `fs.lstatSync`
   so a broken symlink still marks the root
-  (`findWorktreeRoot`, `ow-run-completeness.ts:859-862#"fs.lstatSync(path.join(dir, '.git'));"`).
+  (`findWorktreeRoot`, `ow-run-completeness.ts:917-920#"fs.lstatSync(path.join(dir, '.git'));"`).
   A `.ai/run` pointer file at that root, when present, has its target resolved
   with `fs.realpathSync` before the directory/dated-prefix checks — a
   symlinked pointer target is therefore transparent, its REAL directory is
@@ -335,39 +335,39 @@ OW run files under `<repoPath>/.ai/runs/`:
   file matters; an optional second line (for example `base=<sha>`) is
   ignored outright — the named run directory's own files are the source of
   truth, never the pointer file
-  (`resolveRunPointer`, `ow-run-completeness.ts:879-882#"why an invalid pointer is a distinct fail-closed blocker rather than a"`,
-  `ow-run-completeness.ts:893-932#"return { kind: 'run', dir: realTarget };"`)
+  (`resolveRunPointer`, `ow-run-completeness.ts:937-940#"why an invalid pointer is a distinct fail-closed blocker rather than a"`,
+  `ow-run-completeness.ts:951-990#"return { kind: 'run', dir: realTarget };"`)
   and WINS OUTRIGHT over the newest-run scan
-  (`ow-run-completeness.ts:330-344#"runSource: 'pointer',"`); the scan
-  (`findActiveRun`, `ow-run-completeness.ts:1016-1033#"return path.join(runsDir, dirs[0]);"`:
+  (`ow-run-completeness.ts:348-362#"runSource: 'pointer',"`); the scan
+  (`findActiveRun`, `ow-run-completeness.ts:1074-1091#"return path.join(runsDir, dirs[0]);"`:
   newest dated dir, only dirs matching `/^\d{4}-\d{2}-\d{2}-/` are eligible;
   name-descending sort, mtime tiebreak) runs ONLY when no pointer file exists at
-  all (`ow-run-completeness.ts:327-353#"runSource = activeRun === null ? null : 'scan';"`).
+  all (`ow-run-completeness.ts:345-371#"runSource = activeRun === null ? null : 'scan';"`).
   A pointer file that exists but does not resolve (unreadable, empty, a relative
   path, or a target missing / not a directory / not date-prefixed) is a DISTINCT
   fail-closed blocker and never falls back to the scan. Which channel actually
   resolved the run is reported on `runSource: 'pointer' | 'scan' | null`
-  (`ow-run-completeness.ts:241-250#"runSource: 'pointer' | 'scan' | null;"`).
-- **`06-handoff.md`** → `final-status` marker (`resolveAcceptanceValue`, `ow-run-completeness.ts:372#"'final-status', 'Final Status'"`); must
-  be in `{accepted, accepted_with_notes}` (`ow-run-completeness.ts:286#"ACCEPTED_FINAL_STATUS"`).
-- **`05-review-findings.md`** → `acceptance-recommendation` marker (`ow-run-completeness.ts:389#"const recommendation = resolveAcceptanceValue"`); must be in
-  `{accept, accept_with_notes}` (`ow-run-completeness.ts:287#"ACCEPT_RECOMMENDATION"`). Plus the **findings table**: rows are located
+  (`ow-run-completeness.ts:255-264#"runSource: 'pointer' | 'scan' | null;"`).
+- **`06-handoff.md`** → `final-status` marker (`resolveAcceptanceValue`, `ow-run-completeness.ts:390#"'final-status', 'Final Status'"`); must
+  be in `{accepted, accepted_with_notes}` (`ow-run-completeness.ts:304#"ACCEPTED_FINAL_STATUS"`).
+- **`05-review-findings.md`** → `acceptance-recommendation` marker (`ow-run-completeness.ts:407#"const recommendation = resolveAcceptanceValue"`); must be in
+  `{accept, accept_with_notes}` (`ow-run-completeness.ts:305#"ACCEPT_RECOMMENDATION"`). Plus the **findings table**: rows are located
   by anchoring on a header row whose cells include both `Severity` and `Decision`
-  (`parseFindingsHeaderRow`, `ow-run-completeness.ts:1242#"function parseFindingsHeaderRow"`), not by the `## Findings` heading text. A concrete
+  (`parseFindingsHeaderRow`, `ow-run-completeness.ts:1300#"function parseFindingsHeaderRow"`), not by the `## Findings` heading text. A concrete
   `high`/`critical` severity row ARMS the gate UNLESS its Decision is explicitly in
-  `{accepted, defer}` (`RESOLVED_DECISIONS`, `ow-run-completeness.ts:292#"RESOLVED_DECISIONS = new Set(['accepted', 'defer'])"`) — fix, reject, blank, `open`,
+  `{accepted, defer}` (`RESOLVED_DECISIONS`, `ow-run-completeness.ts:310#"RESOLVED_DECISIONS = new Set(['accepted', 'defer'])"`) — fix, reject, blank, `open`,
   `TODO`, unknown all block (fail-closed). All tables are parsed (appended second-round
   tables count); a findings section with content but no table yields an explicit format
-  blocker (`findingsFormatBlocker`, `ow-run-completeness.ts:1265#"function findingsFormatBlocker"`).
+  blocker (`findingsFormatBlocker`, `ow-run-completeness.ts:1323#"function findingsFormatBlocker"`).
 - **Mixed-state bypass guard**: completeness above is not enough:
   an operator could flip the acceptance markers to an accepted value without ever
-  transferring the reviewer's findings into the table. `scanFindings` (`ow-run-completeness.ts:1163-1220#"  return scan;"`)
+  transferring the reviewer's findings into the table. `scanFindings` (`ow-run-completeness.ts:1221-1278#"  return scan;"`)
   additionally tracks whether the shipped review template's placeholder/legend row
   survived untouched (`placeholderRowSeen`, matched byte-exactly cell-by-cell by
-  `isPlaceholderRow`, `ow-run-completeness.ts:1228-1231#"PLACEHOLDER_ROW_CELLS[idx]"`, against `OW_FINDINGS_PLACEHOLDER_ROW`,
-  `ow-run-completeness.ts:306-307#"correctness/architecture/security/tests/maintainability/performance/docs"`) and whether any row anywhere carries a real concrete severity
+  `isPlaceholderRow`, `ow-run-completeness.ts:1286-1289#"PLACEHOLDER_ROW_CELLS[idx]"`, against `OW_FINDINGS_PLACEHOLDER_ROW`,
+  `ow-run-completeness.ts:324-325#"correctness/architecture/security/tests/maintainability/performance/docs"`) and whether any row anywhere carries a real concrete severity
   (`concreteRowSeen`). When the placeholder row survived AND no concrete row was ever
-  seen, `readOwRunCompleteness` blocks with `complete: false` (`ow-run-completeness.ts:418-423#"genuinely a zero-findings review"`), naming
+  seen, `readOwRunCompleteness` blocks with `complete: false` (`ow-run-completeness.ts:436-441#"genuinely a zero-findings review"`), naming
   both escape hatches: transfer the reviewer's findings into the table, or delete the
   placeholder row for a genuine zero-findings review. A header row with no data rows at
   all (the placeholder already deleted) still reads `complete: true`, and a concrete
@@ -387,9 +387,9 @@ OW run files under `<repoPath>/.ai/runs/`:
   (`run-base [alpha]`), one or more dashes in the comment opener (`<!--- `).
   A line the loose net catches but the strict shape rejects is collected as
   MALFORMED instead of silently degrading
-  (`ow-run-completeness.ts:682-709#"return { markers, malformedLines };"`;
+  (`ow-run-completeness.ts:712-739#"return { markers, malformedLines };"`;
   grammar constants at
-  `ow-run-completeness.ts:507-525#"const PLACEHOLDER_KEY = /^<[^>]*>$/;"`). A
+  `ow-run-completeness.ts:525-543#"const PLACEHOLDER_KEY = /^<[^>]*>$/;"`). A
   strict match whose key is placeholder-shaped (`<repo-basename>`-style,
   `/^<[^>]*>$/`) is a documentation example, not a marker, and is skipped
   entirely — not counted as present, not malformed; an example that itself
@@ -409,7 +409,7 @@ OW run files under `<repoPath>/.ai/runs/`:
   and `run-base` is now collected as malformed too, unless it is already
   accepted as a well-formed keyed or unkeyed marker
   (`lineCarriesRunBasePhrase`,
-  `ow-run-completeness.ts:660-662#"return line.includes('solution-acceptance') && line.includes('run-base');"`).
+  `ow-run-completeness.ts:690-692#"return line.includes('solution-acceptance') && line.includes('run-base');"`).
   The rationale: an attempted marker that cannot be read is worse than no
   marker at all: it signals the run intended to bind a `run-base` and
   failed, which must block rather than silently fall through to the legacy
@@ -448,7 +448,7 @@ OW run files under `<repoPath>/.ai/runs/`:
   non-whitespace value, WHATEVER follows on the line, rather than requiring
   the whole line to be nothing but that marker
   (`isUnkeyedRunBaseMarkerLine`/`UNKEYED_RUN_BASE_LINE_START`,
-  `ow-run-completeness.ts:541#"const UNKEYED_RUN_BASE_LINE_START = /^\s*<!--\s*solution-acceptance:\s*run-base\s*=\s*\S+/;"`).
+  `ow-run-completeness.ts:559#"const UNKEYED_RUN_BASE_LINE_START = /^\s*<!--\s*solution-acceptance:\s*run-base\s*=\s*\S+/;"`).
   The earlier whole-line-only shape under-matched relative to the resolver: an
   unkeyed marker whose value is followed by a trailing annotation resolved a
   value AND was reported malformed, regressing from `complete: true` before
@@ -466,14 +466,15 @@ OW run files under `<repoPath>/.ai/runs/`:
   git worktree) the main repository's basename, resolved via the worktree's
   `.git` `gitdir:` file and `commondir`
   (`repoKeys`/`resolveMainWorktreeRoot`,
-  `ow-run-completeness.ts:941-948#"return keys;"`,
-  `ow-run-completeness.ts:965-1002#"if (worktreesMatch) return worktreesMatch[1];"`)
+  `ow-run-completeness.ts:999-1006#"return keys;"`,
+  `ow-run-completeness.ts:1023-1060#"if (worktreesMatch) return worktreesMatch[1];"`)
   — and the FIRST key whose WELL-FORMED keyed marker is present decides (its
   value, or `null` for `TODO`) without falling through to a later key or to
   the legacy unkeyed `run-base` marker
-  (`ow-run-completeness.ts:797-839#"exists; add a run-base[<key>] marker for this repo or an unkeyed run-base marker"`).
+  (`ow-run-completeness.ts:833-897#"exists; add a run-base[<key>] marker for this repo or an unkeyed run-base marker"`).
   Only when no well-formed keyed marker matches any key does the unkeyed
-  marker apply. Whenever malformed near-miss lines were found, their blocker
+  marker apply; the `none` value (below) comes before this
+  whole order. Whenever malformed near-miss lines were found, their blocker
   reason is reported REGARDLESS of whether a keyed match or the unkeyed
   marker also resolved a value (the value is still returned, but the run is
   not complete either way); when NOTHING resolved a value AND malformed
@@ -488,7 +489,7 @@ OW run files under `<repoPath>/.ai/runs/`:
   operator whose line never attempted bracket syntax at all is not pointed at
   the keyed shape as the fix
   (`malformedRunBaseReasons`,
-  `ow-run-completeness.ts:748-756#"(expected '<!-- solution-acceptance: run-base[<key>] = <sha> -->' on its own line)"`).
+  `ow-run-completeness.ts:778-786#"(expected '<!-- solution-acceptance: run-base[<key>] = <sha> -->' on its own line)"`).
   Both blocker messages are bounded (keys truncated to 64 chars / 10 shown,
   malformed-line excerpts truncated to 80 chars with up to 5 excerpts shown
   per reason category, `(+N more)` beyond that) so a goal file with many or
@@ -496,13 +497,34 @@ OW run files under `<repoPath>/.ai/runs/`:
   BEFORE the `line N: ` prefix is added, so the prefix does not eat into the
   excerpt's own character budget.
   `owBindingBlockers` in the verdict layer skips the legacy date heuristic
-  outright for BOTH `'unmatched-keyed'` and `'malformed'`, so exactly one
-  blocker is reported, never two
-  (`solution-verdict.ts:479#"if (ow.runBaseKind === 'unmatched-keyed' || ow.runBaseKind === 'malformed') return [];"`).
+  outright for `'unmatched-keyed'`, `'malformed'` and `'no-repository'`, so it
+  adds no second blocker to the reader's own
+  (`solution-verdict.ts:481#"if (ow.runBaseKind === 'unmatched-keyed' || ow.runBaseKind === 'malformed' || ow.runBaseKind === 'no-repository') return [];"`).
+
+  **A run that binds no repository never accepts a change.** The value `none`
+  in a `run-base` marker is what the orchestrator-workflow kit records for a
+  run created without a repository. A value (the text up to the first space)
+  counts as `none` when its first word is `none`, in any case: whatever is
+  neither letter nor digit is skipped before the word and ends it
+  (`ow-run-completeness.ts:579-580#"(?![\p{L}\p{N}])/iu.test(value);"`).
+  `selectRunBase` checks every `run-base = <value>` on every unkeyed marker
+  line, and every keyed marker line that matches this worktree (a later
+  duplicate of its key included), before any marker is selected, so neither a
+  matching keyed marker nor a commit marker beside it binds the run
+  (`ow-run-completeness.ts:855-864#"if (saysNoRepository) return noRepository;"`).
+  Like a keyed marker line, a `none` marker line inside a fenced code block is
+  read as a real one; a mention inside a sentence is not a marker line. A
+  marker split over two lines, and a marker name in another case, are not read
+  for this. A keyed marker counts only as a whole line, so a keyed `none`
+  comment behind a commit marker on one line is not read. A mention of
+  `run-base = none` in the remark of an unkeyed marker line does count and
+  blocks. The result is `runBaseKind: 'no-repository'`, `runBase: null` and
+  one blocker that names the run and says to start a new one.
+
   Raw `\S+` capture for the value. `runBaseKind` (`'sha' | 'todo' | 'absent' |
-  'unmatched-keyed' | 'malformed'`) names WHY `runBase` has the value it has,
+  'no-repository' | 'unmatched-keyed' | 'malformed'`) names WHY `runBase` has the value it has,
   so the verdict layer can branch without re-deriving this key logic
-  (`ow-run-completeness.ts:251-277#"runBaseKind: 'sha' | 'todo' | 'absent' | 'unmatched-keyed' | 'malformed';"`).
+  (`ow-run-completeness.ts:265-295#"runBaseKind: 'sha' | 'todo' | 'absent' | 'no-repository' | 'unmatched-keyed' | 'malformed';"`).
   This module only *extracts* the value; git verification happens in the
   verdict layer. Documented asymmetry: the legacy UNKEYED `run-base` matcher
   (`matchMarker`) stays NOT line-anchored (a substring match anywhere in the
@@ -511,12 +533,12 @@ OW run files under `<repoPath>/.ai/runs/`:
   from the phrase check above (see the decision paragraph) so it is never
   misread as an attempted-but-broken keyed one.
 
-**Marker-first, prose fallback** throughout (`resolveAcceptanceValue`, `ow-run-completeness.ts:1056-1074#"kind: 'value', value: prose"`): the
+**Marker-first, prose fallback** throughout (`resolveAcceptanceValue`, `ow-run-completeness.ts:1114-1132#"kind: 'value', value: prose"`): the
 machine-readable `<!-- solution-acceptance: <field> = <value> -->` marker wins; only when
 the field is entirely absent does it fall back to the `## <heading>` prose value. A `TODO`
 or malformed marker surfaces its own blocker and never silently falls back (fail-closed).
 
-**Change binding** (`owBindingBlockers`, `solution-verdict.ts:523#"no OW run claims this change"`): completeness alone
+**Change binding** (`owBindingBlockers`, `solution-verdict.ts:525#"no OW run claims this change"`): completeness alone
 would let one old accepted run keep the gate green for every later change, so the active
 run must also *claim the current change*. New-kit runs carry a `run-base` sha in
 `00-goal.md` — possibly a keyed one, and the run itself may have been resolved via the
@@ -526,7 +548,7 @@ It must (1) resolve to a commit here, (2) be an ancestor of HEAD, and (3)
 not lie strictly behind the fork point (merge-base of HEAD with the remote default branch).
 `RUN_BASE_SHA = /^[0-9a-f]{7,40}$/i` (`solution-verdict.ts:415#"RUN_BASE_SHA = /^[0-9a-f]{7,40}$/i"`) validates the agent-writable value BEFORE
 any git call (argv-injection guard). Legacy markerless runs downgrade to a day-granular
-date heuristic (`solution-verdict.ts:523#"no OW run claims this change"`). The knob `<repoPath>/.ai/solution-acceptance.json`
+date heuristic (`solution-verdict.ts:525#"no OW run claims this change"`). The knob `<repoPath>/.ai/solution-acceptance.json`
 `{ "orchestratorWorkflow": "auto"|"on"|"off" }` resolves **fail-SAFE** to `auto` on any
 missing/unparseable/invalid config (`resolveOwKnob`, `solution-verdict.ts:361#"v === 'auto' || v === 'on' || v === 'off'"`); a malformed file can
 never silently disable the gate. When enforced but no run was found at all (pointer absent
@@ -562,7 +584,7 @@ AND no `.ai/runs/` dir), the `on` knob names both channels in its blocker
   change. preflight's own clean-worktree check also fails a dirty tree, so a fresh
   evaluate on uncommitted work is not-ready.
 - **Evaluating at an already-pushed default-branch tip.** Pre-merge by design: the binding
-  arm false-blocks (fork == HEAD), which is deliberate and pinned by a test (`solution-verdict.ts:464#"matches the ship-flow, which evaluates before pushing."`).
+  arm false-blocks (fork == HEAD), which is deliberate and pinned by a test (`solution-verdict.ts:465#"matches the ship-flow, which evaluates before pushing."`).
   The remedy in the blocker text — start a new run — matches the ship-flow, which evaluates
   before pushing.
 - **Marker-shadowing in run files.** First marker match wins; a quoted mention of marker

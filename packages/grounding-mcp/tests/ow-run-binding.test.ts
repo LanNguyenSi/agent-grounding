@@ -46,6 +46,8 @@ function headAuthorDate(cwd: string): string {
 interface RunOpts {
   /** run-base marker value written into 00-goal.md; omitted → legacy run. */
   runBase?: string;
+  /** raw lines for 00-goal.md, for cases one `runBase` value cannot express. */
+  goalLines?: string[];
   /** handoff final-status (default accepted → complete run). */
   finalStatus?: string;
 }
@@ -87,10 +89,15 @@ function makeRun(repo: string, runName: string, opts: RunOpts = {}): void {
     ].join('\n'),
     'utf8',
   );
-  if (opts.runBase !== undefined) {
+  const goalLines =
+    opts.goalLines ??
+    (opts.runBase === undefined
+      ? undefined
+      : [`<!-- solution-acceptance: run-base = ${opts.runBase} -->`]);
+  if (goalLines !== undefined) {
     fs.writeFileSync(
       path.join(dir, '00-goal.md'),
-      ['# Goal', '', `<!-- solution-acceptance: run-base = ${opts.runBase} -->`, ''].join('\n'),
+      ['# Goal', '', ...goalLines, ''].join('\n'),
       'utf8',
     );
   }
@@ -234,6 +241,84 @@ describe('owBlockersFor — run-base marker binding', () => {
     const blockers = await owBlockersFor(repo);
     expect(blockers).toHaveLength(1);
     expect(blockers[0]).toContain('malformed run-base marker');
+  });
+
+  const unkeyedLine = (value: string): string => `<!-- solution-acceptance: run-base = ${value} -->`;
+  // `local` is the fixture repo's basename, so this key matches the worktree.
+  const keyedLine = (value: string): string => `<!-- solution-acceptance: run-base[local] = ${value} -->`;
+  const noneLine = unkeyedLine('none');
+
+  // The run date is in the past unless a row says otherwise: a `none` run that
+  // reached the date fallback would then report a second blocker.
+  it.each<[string, (head: string) => string[], string?]>([
+    ['none alone', () => [noneLine]],
+    ['none before a matching keyed marker', (head) => [noneLine, keyedLine(head)]],
+    ['none after a matching keyed marker', (head) => [keyedLine(head), noneLine]],
+    ['an unkeyed commit line followed by a none line', (head) => [unkeyedLine(head), noneLine]],
+    [
+      'none beside a key of another repository',
+      (head) => [noneLine, `<!-- solution-acceptance: run-base[other] = ${head} -->`],
+    ],
+    ['NONE', (head) => [unkeyedLine('NONE'), keyedLine(head)]],
+    [
+      'none with the comment closed without a space',
+      (head) => ['<!-- solution-acceptance: run-base = none-->', keyedLine(head)],
+    ],
+    ['none followed by a remark', (head) => [unkeyedLine('none (no repo)'), keyedLine(head)]],
+    ['a none marker line inside a code fence', (head) => ['```', noneLine, '```', keyedLine(head)]],
+    ['a matching keyed marker with the value none', () => [keyedLine('none')]],
+    ['a keyed none after a keyed commit of the same key', (head) => [keyedLine(head), keyedLine('none')]],
+    ['none, then a comma and a remark', (head) => [unkeyedLine('none, no repository change'), keyedLine(head)]],
+    ['none; with a remark', (head) => [unkeyedLine('none; see below'), keyedLine(head)]],
+    ['none(x)', (head) => [unkeyedLine('none(no repo)'), keyedLine(head)]],
+    ['a quoted none', (head) => [unkeyedLine('"none"'), keyedLine(head)]],
+    ['(none)', (head) => [unkeyedLine('(none)'), keyedLine(head)]],
+    ['<none>', (head) => [unkeyedLine('<none>'), keyedLine(head)]],
+    ['_none_', (head) => [unkeyedLine('_none_'), keyedLine(head)]],
+    [
+      'a keyed none under the same key in another case',
+      (head) => [keyedLine(head), '<!-- solution-acceptance: run-base[LOCAL] = none -->'],
+    ],
+    ['a commit and a none marker on one line', (head) => [`${unkeyedLine(head)} ${noneLine}`]],
+    ['a TODO and a none marker on one line, beside a key', (head) => [`${unkeyedLine('TODO')} ${noneLine}`, keyedLine(head)]],
+    ['a second value glued to the first', (head) => [unkeyedLine(`${head};run-base=none`)]],
+    ['a none run dated in the future', () => [noneLine], '2999-01-01-run'],
+  ])('a run without a repository blocks: %s', async (_name, goalLines, runName = '2000-01-02-run') => {
+    const { repo, head } = makeLocalRepo();
+    makeRun(repo, runName, { goalLines: goalLines(head) });
+    await expect(owBlockersFor(repo)).resolves.toEqual([
+      `orchestrator-workflow: run '${runName}' was created without a repository (run-base 'none'), ` +
+        'so it cannot accept a change of one; start a new OW run for this change',
+    ]);
+  });
+
+  it('a run without a repository still reports a malformed marker line beside it', async () => {
+    const { repo, head } = makeLocalRepo();
+    makeRun(repo, '2000-01-02-run', {
+      goalLines: [noneLine, `<!-- solution-acceptance: run-base [local] = ${head} -->`],
+    });
+    const blockers = await owBlockersFor(repo);
+    expect(blockers).toHaveLength(2);
+    expect(blockers[0]).toContain('malformed keyed run-base marker');
+    expect(blockers[1]).toContain('was created without a repository');
+  });
+
+  it.each<[string, (head: string) => string[]]>([
+    ['an unkeyed TODO beside a matching keyed marker', (head) => [unkeyedLine('TODO'), keyedLine(head)]],
+    ['a word that only starts with none', (head) => [unkeyedLine('nonesuch'), keyedLine(head)]],
+    ['none as a later word', (head) => [unkeyedLine('origin/none'), keyedLine(head)]],
+    [
+      'a keyed none of another repository beside a matching keyed marker',
+      (head) => [keyedLine(head), '<!-- solution-acceptance: run-base[other] = none -->'],
+    ],
+    [
+      'the none marker quoted in a sentence after a commit marker',
+      (head) => [unkeyedLine(head), `A run without a repository records \`${noneLine}\` instead.`],
+    ],
+  ])('still binds the run: %s', async (_name, goalLines) => {
+    const { repo, head } = makeLocalRepo();
+    makeRun(repo, '2000-01-02-run', { goalLines: goalLines(head) });
+    await expect(owBlockersFor(repo)).resolves.toEqual([]);
   });
 
   it('a TODO run-base placeholder falls back to the legacy heuristic', async () => {
@@ -392,6 +477,23 @@ describe('owBlockersFor — linked git worktrees via the .ai/run pointer', () =>
     makeRunAt(path.join(wt, '.ai', 'runs', '2026-02-02-stale'), { finalStatus: 'blocked' });
 
     await expect(owBlockersFor(wt)).resolves.toEqual([]);
+  });
+
+  // The worktree's own key is tried first; the later key still decides here.
+  it('linked worktree: a none under the main repository key blocks beside a commit under the worktree key', async () => {
+    const { wt, m } = makeLinkedWorktreeRepo('attached');
+    const runDir = path.join(tmp, 'workspace-none', '.ai', 'runs', '2026-01-01-r');
+    makeRunAt(runDir, {
+      goalLines: [
+        `<!-- solution-acceptance: run-base[wt-attached] = ${m} -->`,
+        '<!-- solution-acceptance: run-base[main] = none -->',
+      ],
+    });
+    writePointer(wt, runDir);
+
+    const blockers = await owBlockersFor(wt);
+    expect(blockers).toHaveLength(1);
+    expect(blockers[0]).toContain('was created without a repository');
   });
 
   it('keyed run-base at the fork point is selected over a stale unkeyed base', async () => {
