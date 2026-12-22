@@ -511,8 +511,9 @@ OW run files under `<repoPath>/.ai/runs/`:
   (`ow-run-completeness.ts:856#"if (isNoRepositoryValue(found.value)) return noRepository;"`).
   The comparison ignores case and cuts off a comment terminator written
   without a space
-  (`ow-run-completeness.ts:570-572#"return value.split('-->')[0].toLowerCase() === 'none';"`),
-  and a remark after the value inside the comment does not change it. Like a
+  (`ow-run-completeness.ts:570-572#"return value.split('-->')[0].toLowerCase() === 'none';"`);
+  on an unkeyed line, a remark after the value (separated by a space) inside
+  the comment does not change it. Like a
   keyed marker line, a `none` marker line inside a fenced code block is read
   as a real one; a mention inside a sentence is not a marker line. The result
   is `runBaseKind: 'no-repository'`, `runBase: null` and one blocker that names
