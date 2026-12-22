@@ -453,8 +453,8 @@ const RUN_BASE_SHA = /^[0-9a-f]{7,40}$/i;
  * either), `ow.runBaseKind === 'malformed'` (a keyed marker line that looks
  * attempted but does not match the strict grammar, and nothing else
  * resolved a value) or `ow.runBaseKind === 'no-repository'` (the run was
- * created without a repository) skips straight past this heuristic — see the
- * early return below.
+ * created without a repository) skips straight past this heuristic (see the
+ * early return below).
  *
  * Pre-merge by design (BOTH paths): evaluating at an already-pushed
  * default-branch tip (fork == HEAD) false-blocks — the marker path because a

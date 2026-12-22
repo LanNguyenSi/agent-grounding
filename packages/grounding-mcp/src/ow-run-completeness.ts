@@ -266,7 +266,7 @@ export interface OwRunCompleteness {
    *   - `'no-repository'`: an unkeyed marker line, or the matching keyed
    *     marker, carries the value `none` (see the module docstring); the
    *     reader has already pushed its own explicit blocker reason into
-   *     `reasons` — `runBase` is null.
+   *     `reasons`; `runBase` is null.
    *   - `'absent'`: no applicable marker at all (no goal file, OW not
    *     enforced, or a goal file with neither a matching keyed marker nor an
    *     unkeyed one to begin with) — `runBase` is null.
@@ -789,7 +789,7 @@ function malformedRunBaseReasons(malformedLines: MalformedRunBaseLine[]): string
 
 /**
  * The `run-base` binding marker value from a run's `00-goal.md` content. No
- * validation of a sha happens here — the raw value is handed to the verdict
+ * validation of a sha happens here: the raw value is handed to the verdict
  * layer, which validates it (strict hex) BEFORE any git invocation.
  *
  * The value `none` (see `isNoRepositoryValue`) is decided here and never
