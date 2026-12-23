@@ -52,6 +52,7 @@ The seven packages above (other than understanding-gate) each carry their own ve
 - **semver 7.8.6 in the lockfile.** Lockfile-only update of 4 vulnerable records for GHSA-rfgr-cjwv-66j6 (moderate; quadratic CPU use when parsing a crafted version range). No source or dependency-range changes.
 - **glob 14.0.9 under jest coverage (dev only).** The override `glob@^13.0.6 || ^14.0.9` resolves to `^14.0.9`, because GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c (moderate) have no 13.x fix. jest 30 and `test-exclude` call only `glob()` and `glob.sync()`, which both majors export.
 - **vite 8.3.8 in the lockfile.** Lockfile-only update for GHSA-p4f5-76q4-ffq7 (critical; code execution through a Vite dev server that is exposed to the network), together with the packages the new release needs. No source or dependency-range changes.
+- **hono 4.13.26 in the lockfile.** Lockfile-only update from 4.13.18 for GHSA-fchq-xxfc-3c5m (low; the AWS Lambda adapters put the `Host` header into the request URL without a check). No source or dependency-range changes.
 
 ## [0.6.1] - 2026-10-25
 
