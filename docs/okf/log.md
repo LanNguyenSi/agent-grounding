@@ -1,6 +1,7 @@
 # Log
 
 <!-- Add new entries at the top, newest first. -->
+- 2026-12-23T16:25:30Z, re-stamp of `grounding-stack-overview.md` after the CHANGELOG entry on the hono update names 4.13.28; the cited range is unchanged.
 - 2026-12-23T15:56:11Z, re-stamp of `grounding-stack-overview.md` after a CHANGELOG entry on the hono update, below the cited range, which is unchanged; no claim changed.
 - 2026-12-22T18:58:52Z, re-stamp of `grounding-stack-overview.md` for grounding-mcp 0.15.1: the version of the package, nothing else changed
 - 2026-12-22T16:39:39Z, re-stamp of `solution-acceptance-verdict-contract.md` after the change to runs created without a repository; the new paragraph and the moved citations were read against the code.
