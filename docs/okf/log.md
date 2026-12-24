@@ -3567,3 +3567,11 @@
   topology it cites from the CHANGELOG header (four version-locked packages
   under one root tag, the independently-versioned packages with own tags) is
   unchanged by the edit, which only adds a bullet further down.
+
+- 2026-12-24T13:17:57Z, link cleanup for retired projects: re-stamped
+  `grounding-stack-overview.md` after an edit to its source
+  docs/architecture.md. The edit touches only the "Where this fits"
+  section below the diagram (one link target, one removed bullet).
+  Re-verified: the mermaid diagram the doc cites at
+  `docs/architecture.md:7-54#"rcg --> el"` is unchanged and the citation
+  still resolves.
