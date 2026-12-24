@@ -70,9 +70,8 @@ The motivating incident lives in an internal logbook: an agent investigated two 
 
 ## Where this fits
 
-`agent-grounding` is part of the agent runtime layer of the [Project OS toolchain](https://github.com/LanNguyenSi/project-pilot/blob/main/docs/ecosystem.md): it verifies agents at every lifecycle stage rather than at one.
+`agent-grounding` is part of the agent runtime layer of the [Project OS toolchain](https://github.com/LanNguyenSi#architecture): it verifies agents at every lifecycle stage rather than at one.
 
-- [agent-planforge](https://github.com/LanNguyenSi/agent-planforge) plans
 - [agent-tasks](https://github.com/LanNguyenSi/agent-tasks) coordinates
 - [agent-preflight](https://github.com/LanNguyenSi/agent-preflight) validates before push (the Validate stage)
 - **agent-grounding** verifies agents at every stage, next to harness

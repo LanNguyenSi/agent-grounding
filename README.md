@@ -12,7 +12,7 @@ The packages below are the pieces: hooks that block tools, access surfaces (an M
 
 > Most agent tooling helps a model *talk* about a problem. `agent-grounding` makes it *prove* what it has actually checked, what it has only assumed, and what it has ruled out, before the next destructive command runs.
 
-`agent-grounding` is part of the agent runtime layer of the [Project OS toolchain](https://github.com/LanNguyenSi/project-pilot/blob/main/docs/ecosystem.md): it verifies agents at every lifecycle stage rather than at one. See [docs/architecture.md](docs/architecture.md) for how the packages below connect.
+`agent-grounding` is part of the agent runtime layer of the [Project OS toolchain](https://github.com/LanNguyenSi#architecture): it verifies agents at every lifecycle stage rather than at one. See [docs/architecture.md](docs/architecture.md) for how the packages below connect.
 
 ## Packages
 
